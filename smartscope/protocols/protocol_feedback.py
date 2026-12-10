@@ -36,7 +36,6 @@ from pwem.protocols import ProtBoxSizeCheckpoint
 from pyworkflow.protocol import ProtStreamingBase, getUpdatedProtocol
 from pwem.objects import SetOfClasses2D, SetOfAverages, Class2D, SetOfMicrographs
 from . import smartscopeConnection
-
 import pyworkflow.utils as pwutils
 from smartscope import Plugin
 from pyworkflow.object import Set
@@ -49,8 +48,7 @@ from ..constants import *
 from collections import defaultdict
 import numpy as np
 
-NUMBER_HOLES_TO_VIEW = 100
-
+NUMBER_HOLES_TO_VIEW = 0 #0 for all items, 100 200...
 
 class smartscopeFeedback(ProtImport, ProtStreamingBase):
     """
@@ -124,7 +122,7 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
                       label="Enable to simulate the screening",
                       help='If True the number of movies available will be the ones related to the micrographs. If False the number of movies will be the number reported by SmartscopeConnection')
         form.addParam('micsAll', params.PointerParam, pointerClass='SetOfMicrographs',
-                      condition='MicrographsFilter',
+                      condition='simulator',
                       expertLevel=params.LEVEL_ADVANCED, allowsNull=True,
                       label='Micrographs Simulated',
                       help='Select a set of micrographs from any protocol if you are simulating')
@@ -545,6 +543,8 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
         self.gridIDList = []
 
         self.particlesByIntensityByGrid = defaultdict(list)
+        self.goodBadParticlesByIntensityByGrid = defaultdict(list)
+
         for holeID, hole_data in self.dictHoles.items():
             h = hole_data['Hole']
             gridID = h.getGridId()
@@ -554,6 +554,12 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
                 self.error(f'hole without intensity: {holeID}')
             else:
                 self.particlesByIntensityByGrid[gridID].append({'intensity': int(round(intensity, 1)), 'particles': hole_data['particles']})
+                if self.Classes2DFilter:
+                    self.goodBadParticlesByIntensityByGrid[gridID].append(
+                        {'intensity': int(round(intensity, 1)),
+                         'particles': hole_data['particles'],
+                         'goodParticles': hole_data['goodParticles'],
+                         'badParticles': hole_data['badParticles']})
 
     def class2DStatistics(self):
         for holeID, hole_data in self.dictHoles.items():
@@ -561,10 +567,11 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
                 self.particlesClassIntensityByGrid.setdefault(classID, []).append({
                     'HoleID': holeID,
                     'intensity': int(round(hole_data['intensity'], 1)),
-                    'goodParticles': goodParticles
+                    'goodParticles': goodParticles,
                 })
 
         self.nBins = self.sturgesBinsCalc(len(self.dictHoles))
+
 
     def writeStatisticsJSON(self):
         """Export statistics for the WebBrowser viewer."""
@@ -574,7 +581,7 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
         import numpy as np
 
         for grid in self.gridIDList:
-            outputPath = self._getExtraPath(f'grid_statistics_{grid}.json')
+            outputPath = self._getExtraPath(f'{GRID_STATISTIC_FILE}{grid}.json')
 
             def toInt(value):
                 try:
@@ -636,7 +643,8 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
             # Particle statistics
             if particlesEnabled or classesEnabled:
                 particlesByGrid = {}
-                self.nBins = self.sturgesBinsCalc(len(self.dictHoles))  # TODO; dictHoles should take into a count the grids
+                if not micrographsEnabled:
+                    self.nBins = self.sturgesBinsCalc(len(self.dictHoles))  # TODO; dictHoles should take into a count the grids
 
                 for gridID, rows in self.particlesByIntensityByGrid.items():
                     particlesByGrid[str(gridID)] = [
@@ -652,6 +660,21 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
 
             # 2D class statistics
             if classesEnabled:
+                for gridID, rows in self.goodBadParticlesByIntensityByGrid.items():
+                    goodBadParticles = {}
+                    goodBadParticles[str(gridID)] = [
+                        {
+                            'intensity': toInt(row['intensity']),
+                            'particles': int(row['particles']),
+                            'goodParticles': int(row['goodParticles']),
+                            'badParticles': int(row['badParticles'])
+                        }
+                        for row in rows
+                        if toInt(row['intensity']) is not None
+                    ]
+
+                data['goodBadParticlesByIntensityByGrid'] = goodBadParticles
+
                 gridByHole = {
                     holeID: str(holeData['Hole'].getGridId())
                     for holeID, holeData in self.dictHoles.items()
@@ -672,6 +695,9 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
                     ]
 
                 data['particlesClassIntensityByGrid'] = particlesByClass
+
+
+
 
             os.makedirs(os.path.dirname(outputPath), exist_ok=True)
 
@@ -705,8 +731,9 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
 
         if self.Classes2DFilter:
             self.SetOfBestHoles.copyInfo(self.holes)
-            bestHoles = nlargest(NUMBER_HOLES_TO_VIEW, self.dictHoles.items(),
-                key=lambda item: int(item[1]['goodParticles']))
+            bestHoles = (nlargest(NUMBER_HOLES_TO_VIEW, self.dictHoles.items())
+                         if NUMBER_HOLES_TO_VIEW > 0
+                         else list(self.dictHoles.items()))
             for key, value in bestHoles:
                 h = self.holes.getItem("_hole_id", key)
                 good = int(value['goodParticles'])

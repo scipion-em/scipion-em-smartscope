@@ -32,6 +32,7 @@ from pwem.viewers.showj import *
 from pyworkflow.viewer import DESKTOP_TKINTER, WEB_DJANGO, ProtocolViewer
 from smartscope.protocols.protocol_feedback_filter import smartscopeFeedbackFilter
 from smartscope.protocols.protocol_feedback_2D import smartscopeFeedback2D
+from smartscope.protocols.protocol_feedback import smartscopeFeedback
 from smartscope.protocols.protocol_smartscope import smartscopeConnection
 from pyworkflow.protocol.params import LabelParam
 from pwem.objects import SetOfClasses2D
@@ -62,7 +63,7 @@ from PIL import Image as PILImage, ImageDraw
 from smartscope import Plugin
 from ..constants import *
 from ..objects.dataCollection import *
-
+from plotlyURLGenerator import *
 
 class DataViewer_smartscope(ProtocolViewer):
     _targets = [smartscopeConnection]
@@ -1244,3 +1245,127 @@ class SmartscopeParticlesFeedbackInteractive(ProtocolViewer):
                 return True
             else:
                 return False
+
+
+class SmartscopeFeedbackInteractive(ProtocolViewer):
+    _label = 'viewer feedback holes in micrographs particles and classes'
+    _environments = [DESKTOP_TKINTER, WEB_DJANGO]
+    _targets = [smartscopeFeedback]
+
+    def _defineParams(self, form):
+        form.addSection(label='Visualization')
+        group = form.addGroup('Holes')
+        group.addParam('visualizeBestHolesWithParticles', LabelParam,
+                       label="Visualize best holes by good particles",
+                       help="")
+        group2 = form.addGroup('Statistics')
+        group2.addParam('interactiveClassHoles', LabelParam,
+                       label="Distribution of micrographs, particles and good particles ice-thickness",
+
+                      help="Distribution of micrographs, particles and good particles by intensity hole (ice-thickness)")
+
+    def _getVisualizeDict(self):
+        return {
+                 'visualizeBestHolesWithParticles': self._visualizeBestHoles,
+                 'interactiveHoles': self._interactiveHole,
+                }
+
+    def _visualizeBestHoles(self, e=None):
+        views = []
+        if hasattr(self.protocol, 'SetOfBestHoles'):
+            labels = ('_pngDir _hole_id _grid_id _goodParticles _badParticles _totalParticles _meanLocalIntensity')
+            views.append(ObjectView(self._project,
+                                    self.protocol.SetOfBestHoles.strId(),
+                                    self.protocol.SetOfBestHoles.getFileName(),
+                                    viewParams={VISIBLE: labels,
+                                                RENDER: '_rawDir',
+                                                SORT_BY: labels}))
+            return views
+
+    def _interactiveHole(self, e=None):
+        self.dataCollect()
+        generatePlots()
+
+    def dataCollect(self):
+        '''Parse the json file to achive a set of numpy arrays on for each plot'''
+
+        self.dictListToPlot= {}
+        import glob
+        extra_path = self.protocol._getExtraPath()
+        pattern = os.path.join(extra_path, f"{GRID_STATISTIC_FILE}*.json")
+        json_files = sorted(glob.glob(pattern))
+        for filepath in json_files[0]: #TODO manejar si hay varios GRIDS
+            with open(filepath, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            bin_edges = np.array(data["binEdges"], dtype=float)
+
+            # ---------------------------------------------------
+            # Plot-A1: percent mics pass filter for each bin range
+            acquired_dict = data["micrographsByIntensity"]["acquired"]
+            pass_dict = data["micrographsByIntensity"]["pass"]
+
+            acquired_values = np.concatenate([np.array(v, dtype=float) for v in acquired_dict.values()])
+            pass_values = np.concatenate([np.array(v, dtype=float) for v in pass_dict.values()])
+
+            acquired_counts, _ = np.histogram(acquired_values, bins=bin_edges)
+            pass_counts, _ = np.histogram(pass_values, bins=bin_edges)
+
+            pass_percentages = np.where(
+                acquired_counts > 0,
+                np.round((pass_counts / acquired_counts) * 100, 2),
+                0.0
+            ).tolist()
+
+            bin_labels = [
+                f"{bin_edges[i]:.0f} - {bin_edges[i + 1]:.0f}"
+                for i in range(len(bin_edges) - 1)
+            ]
+
+            bar_labels = [
+                f"{pct:.1f}%<br>({p}/{a})"
+                for pct, p, a in zip(pass_percentages, pass_counts, acquired_counts)
+            ]
+
+            acquired_counts = acquired_counts.tolist()
+            pass_counts = pass_counts.tolist()
+
+            self.dictListToPlot['A1_micPass'] = {'bin_labels': bin_labels, 'bar_labels': bar_labels, 'acquired_counts': acquired_counts, 'pass_counts': pass_counts}
+
+            # ---------------------------------------------------
+            # Plot-A2: mean number of particles for each bin range
+            particles_by_grid = data.get("particlesByIntensityByGrid", {})
+            all_entries = [item for entries in particles_by_grid.values() for item in entries]
+            n_bins = len(bin_edges) - 1
+            particle_sums = np.zeros(n_bins, dtype=float)
+            entry_counts = np.zeros(n_bins, dtype=int)
+
+            if all_entries:
+                intensities = np.array([e["intensity"] for e in all_entries], dtype=float)
+                particles = np.array([e["particles"] for e in all_entries], dtype=float)
+
+                counts_h, _ = np.histogram(intensities, bins=bin_edges)
+                sums_h, _ = np.histogram(intensities, bins=bin_edges, weights=particles)
+
+                entry_counts += counts_h
+                particle_sums += sums_h
+
+            bin_labels = [
+                f"{bin_edges[i]:.0f} - {bin_edges[i + 1]:.0f}"
+                for i in range(n_bins)
+            ]
+
+            particle_means = np.where(
+                entry_counts > 0,
+                np.round(particle_sums / entry_counts, 2),
+                0.0
+            ).tolist()
+
+            self.dictListToPlot['A2_partCount'] = {'bin_labels': bin_labels, 'particle_means': particle_means}
+
+            # ---------------------------------------------------
+            # Plot-A3: percent of good particles for each bin range
+            # Plot-B: Weight distribution takin into a count all possible data
+            # # Sum plot-A1, A2 and A3 sum the inverse of population of 2DClasses plots
+            # # For the most populated class sum 0, for the less populated 1, based on the inverse of population
+            # Plot-C: percent good particles for each bin range for each 2DClass
+            pass
