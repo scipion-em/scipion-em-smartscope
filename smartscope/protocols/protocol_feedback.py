@@ -312,6 +312,10 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
         """
         self.startIterationTime = time.time()
         self._initialize()
+
+        def isEnabled(value):
+            return bool(value.get()) if hasattr(value, 'get') else bool(value)
+
         while True:
             if  self.checkStartIteration():
                 while self.stopIteration == False:
@@ -320,6 +324,9 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
                         self.fMics = self.micsPassFilter.get()
                         self.Particles = self.inputParticles.get()
                         self.MicrographsF = self.MicrographsFilter.get()
+                        self.micrographsEnabled = isEnabled(self.MicrographsF)
+                        self.particlesEnabled = isEnabled(self.ParticlesFilter)
+                        self.classesEnabled = isEnabled(self.Classes2DFilter)
                         self.stopIteration = self.checkFinish()
 
                         t0 = time.perf_counter()
@@ -553,16 +560,17 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
             gridID = h.getGridId()
             if not gridID in self.gridIDList: self.gridIDList.append(gridID)
             intensity = hole_data['intensity']
+            holeParticles = hole_data['particles']
             if intensity == None or intensity == '':
                 self.error(f'hole without intensity: {holeID}')
-            elif hole_data['Acquired'] == 0 or hole_data['Pass'] == 0:
+            elif self.micrographsEnabled and (hole_data['Acquired'] == 0 or hole_data['Pass'] == 0):
                 pass
-            else:
-                self.particlesByIntensityByGrid[gridID].append({'intensity': int(round(intensity, 1)), 'particles': hole_data['particles']})
+            elif holeParticles > 0:
+                self.particlesByIntensityByGrid[gridID].append({'intensity': int(round(intensity, 1)), 'particles': holeParticles})
                 if self.Classes2DFilter:
                     self.goodBadParticlesByIntensityByGrid[gridID].append(
                         {'intensity': int(round(intensity, 1)),
-                         'particles': hole_data['particles'],
+                         'particles': holeParticles,
                          'goodParticles': hole_data['goodParticles'],
                          'badParticles': hole_data['badParticles']})
 
@@ -591,13 +599,6 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
                 except (TypeError, ValueError):
                     return None
 
-            def isEnabled(value):
-                return bool(value.get()) if hasattr(value, 'get') else bool(value)
-
-            micrographsEnabled = isEnabled(self.MicrographsF)
-            particlesEnabled = isEnabled(self.ParticlesFilter)
-            classesEnabled = isEnabled(self.Classes2DFilter)
-
             # Common histogram bins, independent of the statistics filters.
             intensities = [
                 value
@@ -620,7 +621,7 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
             }
 
             # Micrograph statistics
-            if micrographsEnabled:
+            if self.micrographsEnabled:
                 self.nBins = self.sturgesBinsCalc(len(self.totalMicssByGrid[grid]))
 
                 def intensitiesByGrid(dataByGrid):
@@ -633,7 +634,7 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
                         for gridID, values in dataByGrid.items()
                     }
 
-                if micrographsEnabled:
+                if self.micrographsEnabled:
                     self.dataStatistics[grid]['micrographsByIntensity'] = {
                         'total': intensitiesByGrid(self.totalMicssByGrid),
                         'acquired': intensitiesByGrid(self.acquiredMicssByGrid),
@@ -642,9 +643,9 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
                     }
 
             # Particle statistics
-            if particlesEnabled or classesEnabled:
+            if self.particlesEnabled or self.classesEnabled:
                 particlesByGrid = {}
-                if not micrographsEnabled:
+                if not self.micrographsEnabled:
                     self.nBins = self.sturgesBinsCalc(len(self.dictHoles))  # TODO; dictHoles should take into a count the grids
 
                 for gridID, rows in self.particlesByIntensityByGrid.items():
@@ -660,7 +661,7 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
                 self.dataStatistics[grid]['particlesByIntensityByGrid'] = particlesByGrid
 
             # 2D class statistics
-            if classesEnabled:
+            if self.classesEnabled:
                 for gridID, rows in self.goodBadParticlesByIntensityByGrid.items():
                     goodBadParticles = {}
                     goodBadParticles[str(gridID)] = [
@@ -702,9 +703,7 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
             # with open(outputPath, 'w', encoding='utf-8') as f:
             #     json.dump(self.dataStatistics[grid], f, indent=2, allow_nan=False)
 
-
         # --------------------------- CREATE OUTPUTS functions ----------------------
-
 
     def dataPreparation(self):
         '''Parse the dataStatistics variable to achive a set of numpy arrays on for each plot'''
@@ -719,181 +718,182 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
                 for i in range(n_bins)
             ]
 
+            self.dictListToPlot['bin_labels'] = bin_labels
+
             # ---------------------------------------------------
             # Plot-A1: percent mics pass filter for each bin range
-            acquired_dict = data["micrographsByIntensity"]["acquired"]
-            pass_dict = data["micrographsByIntensity"]["pass"]
+            if self.micrographsEnabled:
+                acquired_dict = data["micrographsByIntensity"]["acquired"]
+                pass_dict = data["micrographsByIntensity"]["pass"]
 
-            acquired_values = np.concatenate([np.array(v, dtype=float) for v in acquired_dict.values()])
-            pass_values = np.concatenate([np.array(v, dtype=float) for v in pass_dict.values()])
+                acquired_values = np.concatenate([np.array(v, dtype=float) for v in acquired_dict.values()])
+                pass_values = np.concatenate([np.array(v, dtype=float) for v in pass_dict.values()])
 
-            acquired_counts, _ = np.histogram(acquired_values, bins=bin_edges)
-            pass_counts, _ = np.histogram(pass_values, bins=bin_edges)
+                acquired_counts, _ = np.histogram(acquired_values, bins=bin_edges)
+                pass_counts, _ = np.histogram(pass_values, bins=bin_edges)
 
-            pass_percentages = np.where(
-                acquired_counts > 0,
-                np.round((pass_counts / acquired_counts) * 100, 2),
-                0.0
-            ).tolist()
+                pass_percentages = np.where(
+                    acquired_counts > 0,
+                    np.round((pass_counts / acquired_counts) * 100, 2),
+                    0.0
+                ).tolist()
 
-            bar_labels = [
-                f"{pct:.1f}%<br>({p}/{a})"
-                for pct, p, a in zip(pass_percentages, pass_counts, acquired_counts)
-            ]
+                bar_labels = [
+                    f"{pct:.1f}%<br>({p}/{a})"
+                    for pct, p, a in zip(pass_percentages, pass_counts, acquired_counts)
+                ]
 
-            acquired_counts = acquired_counts.tolist()
-            pass_counts = pass_counts.tolist()
-            percentPass = [
-                round((passed / acquired * 100),2) if acquired > 0 else 0
-                for passed, acquired in zip(pass_counts, acquired_counts)
-            ]
-            self.dictListToPlot['A1_micPass'] = {'bin_labels': bin_labels,
-                                                 'bar_labels': bar_labels,
-                                                 'acquired_counts': acquired_counts,
-                                                 'pass_counts': pass_counts,
-                                                 'percentPass': percentPass}
+                acquired_counts = acquired_counts.tolist()
+                pass_counts = pass_counts.tolist()
+                percentPass = [
+                    round((passed / acquired * 100),2) if acquired > 0 else 0
+                    for passed, acquired in zip(pass_counts, acquired_counts)
+                ]
+                self.dictListToPlot['A1_micPass'] = {'bar_labels': bar_labels,
+                                                     'acquired_counts': acquired_counts,
+                                                     'pass_counts': pass_counts,
+                                                     'percentPass': percentPass}
 
             # ---------------------------------------------------
             # Plot-A2: mean number of particles for each bin range for micrographs with >0 particles
-            particles_by_grid = data.get("particlesByIntensityByGrid", {})
-            all_entries = [item for entries in particles_by_grid.values() for item in entries]
+            if self.particlesEnabled or self.classesEnabled:
+                particles_by_grid = data.get("particlesByIntensityByGrid", {})
+                all_entries = [item for entries in particles_by_grid.values() for item in entries]
 
-            particle_sums = np.zeros(n_bins, dtype=float)
-            entry_counts = np.zeros(n_bins, dtype=int)
-            particle_sq_sums = np.zeros(n_bins, dtype=float)
+                particle_sums = np.zeros(n_bins, dtype=float)
+                entry_counts = np.zeros(n_bins, dtype=int)
+                particle_sq_sums = np.zeros(n_bins, dtype=float)
 
-            if all_entries:
-                non_zero_entries = [e for e in all_entries if e["particles"] > 0]
-                if non_zero_entries:
-                    intensities = np.array([e["intensity"] for e in non_zero_entries], dtype=float)
-                    particles = np.array([e["particles"] for e in non_zero_entries], dtype=float)
+                if all_entries:
+                    non_zero_entries = [e for e in all_entries if e["particles"] > 0]
+                    if non_zero_entries:
+                        intensities = np.array([e["intensity"] for e in non_zero_entries], dtype=float)
+                        particles = np.array([e["particles"] for e in non_zero_entries], dtype=float)
 
-                    counts_h, _ = np.histogram(intensities, bins=bin_edges)
-                    sums_h, _ = np.histogram(intensities, bins=bin_edges, weights=particles)
-                    sq_sums_h, _ = np.histogram(intensities, bins=bin_edges, weights=particles ** 2)
+                        counts_h, _ = np.histogram(intensities, bins=bin_edges)
+                        sums_h, _ = np.histogram(intensities, bins=bin_edges, weights=particles)
+                        sq_sums_h, _ = np.histogram(intensities, bins=bin_edges, weights=particles ** 2)
 
-                    entry_counts += counts_h
-                    particle_sums += sums_h
-                    particle_sq_sums += sq_sums_h
+                        entry_counts += counts_h
+                        particle_sums += sums_h
+                        particle_sq_sums += sq_sums_h
 
-            means_arr = np.where(entry_counts > 0, particle_sums / entry_counts, 0.0)
-            stds_arr = np.where(
-                entry_counts > 0,
-                np.sqrt(np.maximum(0.0, (particle_sq_sums / entry_counts) - (means_arr ** 2))),
-                0.0
-            )
-            particle_means = np.round(means_arr, 2).tolist()
-            particle_stds = np.round(stds_arr, 2).tolist()
+                means_arr = np.where(entry_counts > 0, particle_sums / entry_counts, 0.0)
+                stds_arr = np.where(
+                    entry_counts > 0,
+                    np.sqrt(np.maximum(0.0, (particle_sq_sums / entry_counts) - (means_arr ** 2))),
+                    0.0
+                )
+                particle_means = np.round(means_arr, 2).tolist()
+                particle_stds = np.round(stds_arr, 2).tolist()
 
-            self.dictListToPlot['A2_partCount'] = {'bin_labels': bin_labels,
-                                                   'particle_means': particle_means,
-                                                   'particle_stds': particle_stds}
+                self.dictListToPlot['A2_partCount'] = {'particle_means': particle_means,
+                                                       'particle_stds': particle_stds}
 
             # ---------------------------------------------------
             # Plot-A3: percent of good particles for each bin range
-            good_sums = np.zeros(n_bins, dtype=float)
-            bad_sums = np.zeros(n_bins, dtype=float)
-            gb_by_grid = data.get("goodBadParticlesByIntensityByGrid", {})
+            if self.classesEnabled:
+                good_sums = np.zeros(n_bins, dtype=float)
+                bad_sums = np.zeros(n_bins, dtype=float)
+                gb_by_grid = data.get("goodBadParticlesByIntensityByGrid", {})
 
-            if isinstance(gb_by_grid, dict):
-                all_entries = [item for entries in gb_by_grid.values() for item in entries]
-            else:
-                all_entries = gb_by_grid
+                if isinstance(gb_by_grid, dict):
+                    all_entries = [item for entries in gb_by_grid.values() for item in entries]
+                else:
+                    all_entries = gb_by_grid
 
-            if all_entries:
-                intensities = np.array([e["intensity"] for e in all_entries], dtype=float)
-                good_particles = np.array([e["goodParticles"] for e in all_entries], dtype=float)
-                bad_particles = np.array([e["badParticles"] for e in all_entries], dtype=float)
-
-                good_h, _ = np.histogram(intensities, bins=bin_edges, weights=good_particles)
-                bad_h, _ = np.histogram(intensities, bins=bin_edges, weights=bad_particles)
-
-                good_sums += good_h
-                bad_sums += bad_h
-
-            total_particles = good_sums + bad_sums
-
-            good_percentages = np.where(
-                total_particles > 0,
-                np.round((good_sums / total_particles) * 100, 2),
-                0.0
-            ).tolist()
-
-            good_counts = good_sums.astype(int).tolist()
-            bad_counts = bad_sums.astype(int).tolist()
-            total_counts = total_particles.astype(int).tolist()
-
-
-            bar_labels = [
-                f"{pct:.1f}%<br>({g}/{t})"
-                for pct, g, t in zip(good_percentages, good_counts, total_counts)
-            ]
-
-            self.dictListToPlot['A3_GoodPartPercent'] = {'bin_labels': bin_labels,
-                                                         'bar_labels': bar_labels,
-                                                         'good_counts':good_counts,
-                                                         'bad_counts':bad_counts,
-                                                         'total_counts': total_counts,
-                                                         'good_percentages': good_percentages}
-
-            # ---------------------------------------------------
-
-            # Plot-C: percent good particles for each bin range for each 2DClass
-            class_good_sums = {}
-            classes_dict = data.get("particlesClassIntensityByGrid", data)
-
-            for class_id, entries in classes_dict.items():
-                if not isinstance(entries, list):
-                    continue
-
-                if class_id not in class_good_sums:
-                    class_good_sums[class_id] = np.zeros(n_bins, dtype=float)
-
-                if entries:
-                    intensities = np.array([e["intensity"] for e in entries], dtype=float)
-                    good_particles = np.array([e["goodParticles"] for e in entries], dtype=float)
+                if all_entries:
+                    intensities = np.array([e["intensity"] for e in all_entries], dtype=float)
+                    good_particles = np.array([e["goodParticles"] for e in all_entries], dtype=float)
+                    bad_particles = np.array([e["badParticles"] for e in all_entries], dtype=float)
 
                     good_h, _ = np.histogram(intensities, bins=bin_edges, weights=good_particles)
-                    class_good_sums[class_id] += good_h
+                    bad_h, _ = np.histogram(intensities, bins=bin_edges, weights=bad_particles)
 
-            # Sort the classes (numerically if they are digits such as ?6,? ?7,? ?8,? ?9?)
-            class_names = sorted(
-                class_good_sums.keys(),
-                key=lambda k: (int(k) if str(k).isdigit() else float("inf"), str(k))
-            )
+                    good_sums += good_h
+                    bad_sums += bad_h
 
-            # 1. A list containing the total number of valid particles in each class (in the same order as `class_names`)
-            total_particles_per_class = [
-                int(class_good_sums[cls].sum())
-                for cls in class_names
-            ]
+                total_particles = good_sums + bad_sums
 
-            # Total global de partículas buenas por bin (sumando todas las clases)
-            total_good_per_bin = sum(class_good_sums.values()) if class_good_sums else np.zeros(n_bins)
+                good_percentages = np.where(
+                    total_particles > 0,
+                    np.round((good_sums / total_particles) * 100, 2),
+                    0.0
+                ).tolist()
 
-            # 2. Percent good particles per bin range for each 2Dclass
-            # - `class_good_percentages`: respecto al total de partículas buenas de esa propia clase (suma 100% a lo largo de los bins)
-            # - `class_share_per_bin_percentages`: proporción de esa clase frente al total de partículas buenas en cada bin
-            class_good_percentages = {}
-            class_share_per_bin_percentages = {}
+                good_counts = good_sums.astype(int).tolist()
+                bad_counts = bad_sums.astype(int).tolist()
+                total_counts = total_particles.astype(int).tolist()
 
-            for cls in class_names:
-                counts = class_good_sums[cls]
-                total_cls = counts.sum()
 
-                pct_cls = np.zeros_like(counts, dtype=float)
-                np.divide(counts * 100.0, total_cls, out=pct_cls, where=total_cls > 0)
-                class_good_percentages[cls] = np.round(pct_cls, 2).tolist()
+                bar_labels = [
+                    f"{pct:.1f}%<br>({g}/{t})"
+                    for pct, g, t in zip(good_percentages, good_counts, total_counts)
+                ]
 
-                pct_bin = np.zeros_like(counts, dtype=float)
-                np.divide(counts * 100.0, total_good_per_bin, out=pct_bin, where=total_good_per_bin > 0)
-                class_share_per_bin_percentages[cls] = np.round(pct_bin, 2).tolist()
+                self.dictListToPlot['A3_GoodPartPercent'] = {'bar_labels': bar_labels,
+                                                             'good_counts':good_counts,
+                                                             'bad_counts':bad_counts,
+                                                             'total_counts': total_counts,
+                                                             'good_percentages': good_percentages}
 
-            self.dictListToPlot['C_GoodPartPercentClass'] = {'bin_labels': bin_labels,
-                                                             'total_particles_per_class': total_particles_per_class,
-                                                             'total_good_per_bin': total_good_per_bin,
-                                                             'class_good_percentages':class_good_percentages,
-                                                             'class_share_per_bin_percentages': class_share_per_bin_percentages}
+            # ---------------------------------------------------
+            # Plot-C: percent good particles for each bin range for each 2DClass
+            if self.classesEnabled:
+                class_good_sums = {}
+                classes_dict = data.get("particlesClassIntensityByGrid", data)
+
+                for class_id, entries in classes_dict.items():
+                    if not isinstance(entries, list):
+                        continue
+
+                    if class_id not in class_good_sums:
+                        class_good_sums[class_id] = np.zeros(n_bins, dtype=float)
+
+                    if entries:
+                        intensities = np.array([e["intensity"] for e in entries], dtype=float)
+                        good_particles = np.array([e["goodParticles"] for e in entries], dtype=float)
+
+                        good_h, _ = np.histogram(intensities, bins=bin_edges, weights=good_particles)
+                        class_good_sums[class_id] += good_h
+
+                # Sort the classes (numerically if they are digits such as ?6,? ?7,? ?8,? ?9?)
+                class_names = sorted(
+                    class_good_sums.keys(),
+                    key=lambda k: (int(k) if str(k).isdigit() else float("inf"), str(k))
+                )
+
+                # 1. A list containing the total number of valid particles in each class (in the same order as `class_names`)
+                total_particles_per_class = [
+                    int(class_good_sums[cls].sum())
+                    for cls in class_names
+                ]
+
+                # Total global de partículas buenas por bin (sumando todas las clases)
+                total_good_per_bin = sum(class_good_sums.values()) if class_good_sums else np.zeros(n_bins)
+
+                # 2. Percent good particles per bin range for each 2Dclass
+                # - `class_good_percentages`: respecto al total de partículas buenas de esa propia clase (suma 100% a lo largo de los bins)
+                # - `class_share_per_bin_percentages`: proporción de esa clase frente al total de partículas buenas en cada bin
+                class_good_percentages = {}
+                class_share_per_bin_percentages = {}
+
+                for cls in class_names:
+                    counts = class_good_sums[cls]
+                    total_cls = counts.sum()
+
+                    pct_cls = np.zeros_like(counts, dtype=float)
+                    np.divide(counts * 100.0, total_cls, out=pct_cls, where=total_cls > 0)
+                    class_good_percentages[cls] = np.round(pct_cls, 2).tolist()
+
+                    pct_bin = np.zeros_like(counts, dtype=float)
+                    np.divide(counts * 100.0, total_good_per_bin, out=pct_bin, where=total_good_per_bin > 0)
+                    class_share_per_bin_percentages[cls] = np.round(pct_bin, 2).tolist()
+
+                self.dictListToPlot['C_GoodPartPercentClass'] = {'total_particles_per_class': total_particles_per_class,
+                                                                 'total_good_per_bin': total_good_per_bin,
+                                                                 'class_good_percentages':class_good_percentages,
+                                                                 'class_share_per_bin_percentages': class_share_per_bin_percentages}
 
             output_path = os.path.join(self._getExtraPath(), f'{TO_PLOT_JSON}{grid}.json')
 
