@@ -84,91 +84,98 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
                       pointerClass='EMProtocol', label="Input Smartscope connection", important=True,
                       help="Smartscope connection protocol")
 
-        form.addParam('MicrographsFilter', params.BooleanParam, default=True,
+        form.addParam('micrographs', params.PointerParam,
+                       pointerClass='SetOfMicrographs',
+                       label="Microgaphs",
+                       help='Micrographs')
+
+        groupMic = form.addGroup('Micrographs filter')
+        groupMic.addParam('MicrographsFilter', params.BooleanParam, default=True,
                       label="Enable microgrpahs feedback",
                       help='Allow to calculate feedback based on a set of micrographs that pass an specific threshold as resolution threshold')
+
         form.addParam('particles_2DClass', params.EnumParam, default=0,
                       choices=['None', 'ParticlesFilter', 'Classes2DFilter'],
                       display=params.EnumParam.DISPLAY_HLIST,
                       label='Enable particles or 2DClasses feedback',
                       help='Enable particles or 2DClasses based on the availability on the workflow. If there is 2D Classes the statistics will be enrich')
         
-        form.addParam('micrographs', params.PointerParam,
-                       pointerClass='SetOfMicrographs',
-                       label="Microgaphs",
-                       help='Micrographs')
 
         # --------------------------- Filter feedback section -----------------
-        form.addParam('micsPassFilter', params.PointerParam, pointerClass='SetOfMicrographs',
+        groupMic.addParam('micsPassFilter', params.PointerParam, pointerClass='SetOfMicrographs',
                       important=True, allowsNull=False,
                       condition='MicrographsFilter',
                       label='Filtered micrographs',
                       help='Select a set of micrographs filtered by any protocol.')
-        form.addParam('triggerMicrograph', params.IntParam, default=200,
+        groupMic.addParam('triggerMicrograph', params.IntParam, default=200,
                       expertLevel=params.LEVEL_ADVANCED,
                       condition='MicrographsFilter',
                       label="Micrographs to launch the protocol",
                       help='Number of micrographs that pass the filters to launch the statistics. Default 200')
-        form.addParam('emptyBinsPercent', params.EnumParam,
+        groupMic.addParam('emptyBinsPercent', params.EnumParam,
                       choices=self.percentBins, default=2, display=params.EnumParam.DISPLAY_COMBO,
                       expertLevel=params.LEVEL_ADVANCED,
                       condition='MicrographsFilter',
                       label="Percent empty bins in the histogram",
                       help="In the histogram of number of holes acquired (with movies), this parameter represent the"
                             " percent of empty bins allowed to feedback Smartscope (20% by default). Higher less restrictive")
-        form.addParam('simulator', params.BooleanParam, default=False,
-                      expertLevel=params.LEVEL_ADVANCED,
-                      condition='MicrographsFilter',
-                      label="Enable to simulate the screening",
-                      help='If True the number of movies available will be the ones related to the micrographs. If False the number of movies will be the number reported by SmartscopeConnection')
-        form.addParam('micsAll', params.PointerParam, pointerClass='SetOfMicrographs',
-                      condition='simulator',
-                      expertLevel=params.LEVEL_ADVANCED, allowsNull=True,
-                      label='Micrographs Simulated',
-                      help='Select a set of micrographs from any protocol if you are simulating')
 
         # ---------------------------Particles feedback section ---------------------
-        form.addParam('inputParticles', params.PointerParam,
+        groupPart = form.addGroup('Particles', condition='particles_2DClass==1')
+        groupPart.addParam('inputParticles', params.PointerParam,
                       condition='particles_2DClass==1',
                       label="Input particles",
                       important=True, pointerClass='SetOfParticles',
                       help='Select the input particles (images)')
-        form.addParam('triggerParticles', params.IntParam, default=5000,
+        groupPart.addParam('triggerParticles', params.IntParam, default=5000,
                       expertLevel=params.LEVEL_ADVANCED,
                       condition='particles_2DClass==1',
                       label="Particles to launch the evaluations",
                       help='Number of particles to evaluate the statistics. Default 5000 particles')
 
         # --------------------------- 2D feedback section ---------------------
-        form.addParam('totalClasses2D', params.PointerParam, allowsNull=False,
+        groupClass = form.addGroup('2D Classes', condition='particles_2DClass==2')
+
+        groupClass.addParam('totalClasses2D', params.PointerParam, allowsNull=False,
                       condition='particles_2DClass==2',
                       pointerClass='SetOfClasses2D',
                       important=True,
                       label="Classes2D",
                       help='Set of Classes2D calculated by a classifier')
-        form.addParam('goodClassesOrigin', params.EnumParam, default=0,
+        groupClass.addParam('goodClassesOrigin', params.EnumParam, default=0,
                       condition='particles_2DClass==2',
                       choices=['Relion', 'Cryoasses'],
                       display=params.EnumParam.DISPLAY_HLIST,
                       label='Select the protocol that generate the good2Dclasses ranked',
                       help='Relion generates setOf2DClasses and Cryoasses SetOfAverages, select the protocol the good classes come from.')
-        form.addParam('goodClasses2DRelion', params.PointerParam,
+        groupClass.addParam('goodClasses2DRelion', params.PointerParam,
                        condition='goodClassesOrigin==0 and particles_2DClass==2',
                        pointerClass='SetOfClasses2D',
                        label="Good Classes2D from Relion",
                        help='Set of good Classes2D calculated by Relion ranker')
-        form.addParam('goodClasses2DCryoasses', params.PointerParam,
+        groupClass.addParam('goodClasses2DCryoasses', params.PointerParam,
                        condition='goodClassesOrigin==1 and particles_2DClass==2',
                        pointerClass='SetOfAverages',
                        label="Good Classes2D from Cryoasses",
                        help='Set of good Classes2D calculated by Cryoasses ranker')
-        form.addParam('percentGoodPartcilesHole', params.EnumParam,
+        groupClass.addParam('percentGoodPartcilesHole', params.EnumParam,
                       condition='particles_2DClass==2',
                       expertLevel=params.LEVEL_ADVANCED,
                       choices=self.percentBins, default=5, display=params.EnumParam.DISPLAY_COMBO,
                       label="Percent good particles to consider good Hole",
                       help="Percent of good particles in a Hole to consider that the hole is a good Hole or a Hole to consider. Default 50%")
 
+        # --------------------------- Simulator section -----------------------
+        groupMic.addParam('simulator', params.BooleanParam, default=False,
+                      expertLevel=params.LEVEL_ADVANCED,
+                      condition='MicrographsFilter',
+                      label="Enable to simulate the screening",
+                      help='If True the number of movies available will be the ones related to the micrographs. If False the number of movies will be the number reported by SmartscopeConnection')
+        groupMic.addParam('micsAll', params.PointerParam, pointerClass='SetOfMicrographs',
+                      condition='simulator',
+                      expertLevel=params.LEVEL_ADVANCED, allowsNull=True,
+                      label='Micrographs Simulated',
+                      help='Select a set of micrographs from any protocol if you are simulating')
         # --------------------------- Streaming section -----------------------
         form.addSection('Streaming')
         form.addParam('refreshTime', params.IntParam, default=240,
@@ -784,8 +791,8 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
                     np.sqrt(np.maximum(0.0, (particle_sq_sums / entry_counts) - (means_arr ** 2))),
                     0.0
                 )
-                particle_means = np.round(means_arr, 2).tolist()
-                particle_stds = np.round(stds_arr, 2).tolist()
+                particle_means = np.round(means_arr, 0).tolist()
+                particle_stds = np.round(stds_arr, 0).tolist()
 
                 self.dictListToPlot['A2_partCount'] = {'particle_means': particle_means,
                                                        'particle_stds': particle_stds}
@@ -877,11 +884,11 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
                 # - `class_share_per_bin_percentages`: proporción de esa clase frente al total de partículas buenas en cada bin
                 class_good_percentages = {}
                 class_share_per_bin_percentages = {}
-
+                class_good_count = {}
                 for cls in class_names:
                     counts = class_good_sums[cls]
                     total_cls = counts.sum()
-
+                    class_good_count[cls] = counts.astype(int).tolist()
                     pct_cls = np.zeros_like(counts, dtype=float)
                     np.divide(counts * 100.0, total_cls, out=pct_cls, where=total_cls > 0)
                     class_good_percentages[cls] = np.round(pct_cls, 2).tolist()
@@ -892,6 +899,7 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
 
                 self.dictListToPlot['C_GoodPartPercentClass'] = {'total_particles_per_class': total_particles_per_class,
                                                                  'total_good_per_bin': total_good_per_bin,
+                                                                 'class_good_count': class_good_count,
                                                                  'class_good_percentages':class_good_percentages,
                                                                  'class_share_per_bin_percentages': class_share_per_bin_percentages}
 
