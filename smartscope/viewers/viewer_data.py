@@ -969,7 +969,13 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
             if holes is not None:
                 break
         if holes is None:
-            self.showError('No holes output found in this protocol.')
+            views.append(self.errorMessage('No holes output found in this protocol.'))
+            return views
+        # An empty set leaves a 0-byte sqlite (no tables) until holes are written
+        fn = holes.getFileName()
+        if not os.path.exists(fn) or os.path.getsize(fn) == 0:
+            views.append(self.infoMessage('The holes output (%s) is still empty: the protocol '
+                                          'has not generated any hole yet.' % fn))
             return views
         labels = ('_pngDir _hole_id _grid_id _goodParticles _badParticles _totalParticles _meanLocalIntensity')
         views.append(ObjectView(self._project,
