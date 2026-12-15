@@ -60,7 +60,7 @@ from PIL import Image as PILImage, ImageDraw
 # === Local Application Imports ===
 from smartscope import Plugin
 from ..constants import SMARTSCOPE_TOKEN, SMARTSCOPE_LOCALHOST, SMARTSCOPE_DATA_SESSION_PATH
-
+from ..pyclient.basic import MainPyClient
 #from ..objects.dataCollection import *
 
 
@@ -962,17 +962,23 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
 
     def _visualizeBestHoles(self, e=None):
         views = []
-        if hasattr(self.protocol, 'SetOfBestHoles'):
-            labels = ('_pngDir _hole_id _grid_id _goodParticles _badParticles _totalParticles _meanLocalIntensity')
-            print(self.protocol.SetOfBestHoles.getFileName())
-            print(self.protocol.SetOfBestHoles.strId())
-            views.append(ObjectView(self._project,
-                                    self.protocol.SetOfBestHoles.strId(),
-                                    self.protocol.SetOfBestHoles.getFileName(),
-                                    viewParams={VISIBLE: labels,
-                                                RENDER: '_rawDir',
-                                                SORT_BY: labels}))
+        # Output name depends on the protocol mode/version
+        holes = None
+        for name in ('SetOfBestHoles', 'SetOfHolesPass', 'SetOfHoles'):
+            holes = getattr(self.protocol, name, None)
+            if holes is not None:
+                break
+        if holes is None:
+            self.showError('No holes output found in this protocol.')
             return views
+        labels = ('_pngDir _hole_id _grid_id _goodParticles _badParticles _totalParticles _meanLocalIntensity')
+        views.append(ObjectView(self._project,
+                                holes.strId(),
+                                holes.getFileName(),
+                                viewParams={VISIBLE: labels,
+                                            RENDER: '_rawDir',
+                                            SORT_BY: labels}))
+        return views
 
     def _interactiveHole(self, e=None):
         # === Initialization of Plugin Variables ===
@@ -1006,7 +1012,7 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
         print("Server Dash running: http://127.0.0.1:8050/")
 
 
-
+'''
 def plotlySetup(json_path):
     # ============================================================
     # Load JSON data
@@ -1818,3 +1824,5 @@ if __name__ == "__main__":
     json_path = "/home/agarcia/Downloads/ChatG_noMic.json"
 
     plotlySetup(json_path)
+
+'''
