@@ -59,7 +59,7 @@ from PIL import Image as PILImage, ImageDraw
 
 # === Local Application Imports ===
 from smartscope import Plugin
-from ..constants import SMARTSCOPE_TOKEN, SMARTSCOPE_LOCALHOST, SMARTSCOPE_DATA_SESSION_PATH
+from ..constants import SMARTSCOPE_TOKEN, SMARTSCOPE_LOCALHOST, SMARTSCOPE_DATA_SESSION_PATH, TO_PLOT_JSON
 from ..pyclient.basic import MainPyClient
 #from ..objects.dataCollection import *
 
@@ -937,7 +937,6 @@ from ..pyclient.basic import MainPyClient
 #
 
 class SmartscopeFeedbackInteractive(ProtocolViewer):
-    print("LOADING SmartscopeFeedbackInteractive")
 
     _label = 'viewer feedback holes in micrographs particles and classes'
     _environments = [DESKTOP_TKINTER, WEB_DJANGO]
@@ -986,7 +985,7 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
                                             SORT_BY: labels}))
         return views
 
-    def _interactiveHole(self, e=None):
+    def _interactiveHole_empty(self, e=None):
         # === Initialization of Plugin Variables ===
         self.token = Plugin.getVar(SMARTSCOPE_TOKEN)
         self.endpoint = Plugin.getVar(SMARTSCOPE_LOCALHOST)
@@ -1017,8 +1016,820 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
         threading.Timer(1, open_browser).start()
         print("Server Dash running: http://127.0.0.1:8050/")
 
+    def _interactiveHole(self, json_path):
+        # ============================================================
+        # Load JSON data
+        # ============================================================
+        #
+        # with open(json_path, "r") as f:
+        #     data = json.load(f)
+        import glob
+
+        path = os.path.join(self.protocol._getExtraPath(), f"{TO_PLOT_JSON}*")
+        files = glob.glob(path)
+        with open(os.path.join(self.protocol._getExtraPath(), 'sessionDetails.txt'), 'r') as fi:
+            session_details = fi.read()
+        if files:
+            with open(files[0], "r") as f:
+                data = json.load(f)
+
+            bin_labels = data["bin_labels"]
+            n_bins = len(bin_labels)
+
+            # Extract interval boundaries
+            bin_edges = []
+
+            for label in bin_labels:
+                start, end = label.split("-")
+                bin_edges.append((float(start), float(end)))
+
+            # Numeric center of each bin
+            bin_centers = [(start + end) / 2 for start, end in bin_edges]
+
+            # All boundaries for X axis
+            x_ticks = [bin_edges[0][0]] + [end for start, end in bin_edges]
+
+            # ============================================================
+            # Common configuration
+            # ============================================================
+
+            title_font = dict(
+                size=18,
+                color="darkblue",
+                family="Arial, sans-serif"
+            )
+
+            common_layout = dict(
+                template="plotly_white",
+                font=dict(family="Arial, sans-serif", size=12),
+                margin=dict(l=55, r=25, t=75, b=90),
+                bargap=0.15,
+                hovermode="x unified",
+                autosize=True,
+            )
+
+            def validate_data(values, name):
+                """Check that the number of values matches bin_labels."""
+
+                if values is None:
+                    return False
+
+                if len(values) != n_bins:
+                    print(
+                        f"WARNING: {name} has {len(values)} values, "
+                        f"but bin_labels has {n_bins}."
+                    )
+                    return False
+
+                return True
+
+            def create_figure(title, y_title, height=400):
+
+                fig = go.Figure()
+
+                fig.update_layout(
+                    title=dict(
+                        text=title,
+                        font=title_font,
+                        x=0.5
+                    ),
+                    height=height,
+                    **common_layout
+                )
+
+                fig.update_xaxes(
+                    title="Mean Hole Intensity",
+                    tickmode="array",
+                    tickvals=x_ticks,
+                    ticktext=[str(int(x)) for x in x_ticks],
+                    range=[x_ticks[0], x_ticks[-1]]
+                )
+
+                fig.update_yaxes(title=y_title)
+
+                return fig
+
+            # ============================================================
+            # Shared class colors for C and C2
+            # ============================================================
+
+            class_palette = [
+                "#4E79A7",  # Blue
+                "#F28E2B",  # Orange
+                "#59A14F",  # Green
+                "#E15759",  # Red
+                "#B07AA1",  # Purple
+                "#76B7B2",  # Teal
+                "#EDC948",  # Yellow
+                "#FF9DA7",  # Pink
+                "#9C755F",  # Brown
+                "#BAB0AC",  # Gray
+
+                "#2F4B7C",  # Dark blue
+                "#A05195",  # Dark purple
+                "#D45087",  # Magenta
+                "#665191",  # Violet
+                "#00876C",  # Dark green
+                "#7A9E9F",  # Blue gray
+                "#C17C3A",  # Ochre
+                "#6B8E23",  # Olive
+                "#8C564B",  # Brick brown
+                "#7F7FBC"  # Periwinkle
+            ]
+
+            def class_sort_key(class_id):
+                return (
+                    int(class_id) if str(class_id).isdigit() else float("inf"),
+                    str(class_id)
+                )
+
+            # Get all class IDs from both graphs
+            section_C = data.get("C_GoodPartPercentClass", {})
+
+            class_data_C = section_C.get("class_share_per_bin_percentages")
+
+            if not class_data_C:
+                class_data_C = section_C.get("class_good_percentages", {})
+
+            class_data_C2 = section_C.get("class_good_count", {})
+
+            all_class_ids = sorted(
+                set(class_data_C.keys()) | set(class_data_C2.keys()),
+                key=class_sort_key
+            )
+
+            # One color per class, shared by C and C2
+            class_colors = {
+                str(class_id): class_palette[i % len(class_palette)]
+                for i, class_id in enumerate(all_class_ids)
+            }
+
+            # ============================================================
+            # A1 - Micrographs pass
+            # ============================================================
+
+            def create_A1():
+
+                section = data.get("A1_micPass")
+
+                if not section:
+                    return None
+
+                percentages = section.get("percentPass")
+                acquired = section.get("acquired_counts")
+                passed = section.get("pass_counts")
+                labels = section.get("bar_labels")
+
+                if not validate_data(percentages, "A1.percentPass"):
+                    return None
+
+                customdata = None
+
+                if (
+                    validate_data(acquired, "A1.acquired_counts")
+                    and validate_data(passed, "A1.pass_counts")
+                ):
+                    customdata = np.column_stack((passed, acquired))
+
+                fig = create_figure(
+                    "A1 - Micrographs pass",
+                    "Micrographs pass (%)"
+                )
+
+                fig.add_trace(go.Bar(
+                    x=bin_centers,
+                    y=percentages,
+                    name="Percent micrographs pass the filter",
+                    marker=dict(color="#7d498a"),
+                    text=[
+                        label if value != 0 else ""
+                        for label, value in zip(labels, percentages)
+                    ] if validate_data(labels, "A1.bar_labels") else None,
+                    textposition="outside",
+                    customdata=customdata,
+                    hovertemplate=(
+                        "<b>%{x}</b><br>"
+                        "Pass: %{y:.2f}%<br>"
+                        "Passed / acquired: %{customdata[0]} / "
+                        "%{customdata[1]}"
+                        "<extra></extra>"
+                    ) if customdata is not None else
+                    "<b>%{x}</b><br>Pass: %{y:.2f}%<extra></extra>"
+                ))
+
+                fig.update_yaxes(range=[0, 110])
+
+                return fig
+
+            # ============================================================
+            # A2 - Particle count
+            # ============================================================
+
+            def create_A2():
+
+                section = data.get("A2_partCount")
+
+                if not section:
+                    return None
+
+                means = section.get("particle_means")
+                stds = section.get("particle_stds")
+
+                if not validate_data(means, "A2.particle_means"):
+                    return None
+
+                stds_valid = validate_data(stds, "A2.particle_stds")
+
+                error_y = None
+
+                if stds_valid:
+                    error_y = dict(
+                        type="data",
+                        array=stds,
+                        visible=True,
+                        thickness=1.5,
+                        width=4
+                    )
+
+                fig = create_figure(
+                    "A2 - Mean particles per micrograph",
+                    "Mean number of particles"
+                )
+
+                fig.add_trace(go.Bar(
+                    x=bin_centers,
+                    y=means,
+                    name="Mean particles",
+                    marker=dict(
+                        color="#7d498a",
+                        pattern_shape=".",
+                        pattern_fgcolor="rgb(196, 230, 200)",
+                        pattern_size=7
+                    ),
+                    error_y=error_y,
+                    hovertemplate=(
+                        "<b>%{x}</b><br>"
+                        "Mean: %{y:.2f}<extra></extra>"
+                    )
+                ))
+
+                # Calculate the maximum including error bars
+                means_array = np.asarray(means, dtype=float)
+
+                if stds_valid:
+                    stds_array = np.asarray(stds, dtype=float)
+                else:
+                    stds_array = np.zeros(len(means_array))
+
+                upper_values = means_array + stds_array
+                finite_values = upper_values[np.isfinite(upper_values)]
+
+                y_max = float(np.max(finite_values)) if len(finite_values) else 1.0
+
+                if y_max <= 0:
+                    y_max = 1.0
+
+                fig.update_yaxes(
+                    range=[0, y_max * 1.1],
+                    autorange=False
+                )
+
+                return fig
+
+            # ============================================================
+            # A3 - Good particle percentage
+            # ============================================================
+
+            def create_A3():
+
+                section = data.get("A3_GoodPartPercent")
+
+                if not section:
+                    return None
+
+                percentages = section.get("good_percentages")
+                good = section.get("good_counts")
+                bad = section.get("bad_counts")
+                total = section.get("total_counts")
+                labels = section.get("bar_labels")
+
+                if not validate_data(percentages, "A3.good_percentages"):
+                    return None
+
+                customdata = None
+
+                if (
+                    validate_data(good, "A3.good_counts")
+                    and validate_data(bad, "A3.bad_counts")
+                    and validate_data(total, "A3.total_counts")
+                ):
+                    customdata = np.column_stack((good, bad, total))
+
+                fig = create_figure(
+                    "A3 - Good particles percentage",
+                    "Good particles (%)"
+                )
+
+                fig.add_trace(go.Bar(
+                    x=bin_centers,
+                    y=percentages,
+                    name="Good particles",
+                    marker=dict(color="rgba(0,150,0,0.65)"),
+                    text=[
+                        label if value != 0 else ""
+                        for label, value in zip(labels, percentages)
+                    ] if validate_data(labels, "A3.bar_labels") else None,
+                    textposition="outside",
+                    customdata=customdata,
+                    hovertemplate=(
+                        "<b>%{x}</b><br>"
+                        "Good particles: %{y:.2f}%<br>"
+                        "Good: %{customdata[0]}<br>"
+                        "Bad: %{customdata[1]}<br>"
+                        "Total: %{customdata[2]}"
+                        "<extra></extra>"
+                    ) if customdata is not None else
+                    "<b>%{x}</b><br>Good: %{y:.2f}%<extra></extra>"
+                ))
+
+                fig.update_yaxes(range=[0, 110])
+
+                return fig
+
+            # ============================================================
+            # C - Good particle percentage by 2D class
+            # ============================================================
+
+            def create_C():
+
+                class_images = {}
+
+                section = data.get("C_GoodPartPercentClass")
+
+                if not section:
+                    return None
+
+                class_data = section.get("class_share_per_bin_percentages")
+
+                y_title = "Good particles per class (%)"
+                chart_title = "C - Good particles distribution by 2D class"
+
+                if not class_data:
+                    class_data = section.get("class_good_percentages")
+
+                    y_title = "Percentage within each class (%)"
+                    chart_title = (
+                        "C - Good particles distribution across bins by 2D class"
+                    )
+
+                if not class_data:
+                    return None
+
+                fig = create_figure(
+                    chart_title,
+                    y_title,
+                    height=550
+                )
+
+                class_ids = sorted(class_data.keys(), key=class_sort_key)
+
+                valid_class_ids = []
+
+                for class_id in class_ids:
+
+                    values = class_data[class_id]
+
+                    if not validate_data(values, f"C.class_{class_id}"):
+                        continue
+
+                    color = class_colors[str(class_id)]
+                    valid_class_ids.append(class_id)
+
+                    fig.add_trace(go.Scatter(
+                        x=bin_centers,
+                        y=values,
+                        name=f"Class {class_id}",
+                        mode="lines",
+                        stackgroup="one",
+                        showlegend=False,
+                        opacity=0.85,
+                        line=dict(
+                            width=0.5,
+                            color=color,
+                            shape="spline"
+                        ),
+                        fillcolor=color,
+                        hovertemplate=(
+                            f"<b>Class {class_id}</b><br>"
+                            "Bin: %{x}<br>"
+                            "Percentage: %{y:.2f}%"
+                            "<extra></extra>"
+                        )
+                    ))
+
+                fig.update_layout(
+                    hovermode="x unified",
+                    showlegend=False
+                )
+
+                if section.get("class_share_per_bin_percentages"):
+                    fig.update_yaxes(range=[0, 100])
+
+                return fig, valid_class_ids, class_colors, class_images
+
+            # ============================================================
+            # C2 - Absolute number of good particles by 2D class
+            # ============================================================
+
+            def create_C2():
+
+                section = data.get("C_GoodPartPercentClass", {})
+                class_data = section.get("class_good_count", {})
+
+                if not class_data:
+                    return None
+
+                fig = create_figure(
+                    "C2 - Total good particles by 2D class",
+                    "Number of good particles",
+                    height=550
+                )
+
+                class_ids = sorted(
+                    class_data.keys(),
+                    key=class_sort_key
+                )
+
+                valid_class_ids = []
+
+                for class_id in class_ids:
+
+                    values = class_data[class_id]
+
+                    if not validate_data(values, f"C2.class_good_count[{class_id}]"):
+                        continue
+
+                    color = class_colors[str(class_id)]
+                    valid_class_ids.append(class_id)
+
+                    fig.add_trace(go.Scatter(
+                        x=bin_centers,
+                        y=values,
+                        mode="lines",
+                        name=f"Class {class_id}",
+                        stackgroup="one",
+                        line=dict(
+                            color=color,
+                            width=1,
+                            shape="spline"
+                        ),
+                        fillcolor=color,
+                        showlegend=False,
+                        hovertemplate=(
+                            f"<b>Class {class_id}</b><br>"
+                            "Bin: %{x}<br>"
+                            "Particles: %{y:,.0f}"
+                            "<extra></extra>"
+                        )
+                    ))
+
+                fig.update_layout(
+                    hovermode="x unified",
+                    showlegend=False
+                )
+
+                fig.update_yaxes(rangemode="tozero")
+
+                return fig, valid_class_ids, class_colors, {}
+
+            # ============================================================
+            # Create available figures
+            # ============================================================
+
+            graph_creators = [
+                ("A1", create_A1),
+                ("A2", create_A2),
+                ("A3", create_A3),
+                ("C", create_C),
+                ("C2", create_C2)
+            ]
+
+            figures = {}
+
+            # Shared legend information
+            class_legend_ids = []
+            class_legend_images = {}
+
+            for name, creator in graph_creators:
+
+                try:
+                    result = creator()
+
+                    if result is not None:
+
+                        if name in ("C", "C2"):
+
+                            figure, class_ids, colors, class_images = result
+
+                            figures[name] = figure
+
+                            # Combine class IDs from C and C2
+                            for class_id in class_ids:
+                                if class_id not in class_legend_ids:
+                                    class_legend_ids.append(class_id)
+
+                            # Combine available class images
+                            if class_images:
+                                class_legend_images.update(class_images)
+
+                        else:
+                            figures[name] = result
+
+                except Exception as e:
+                    print(f"ERROR creating graph {name}: {e}")
+
+            if not figures:
+                print("No graphs available in JSON.")
+                return
+
+            class_legend_ids.sort(key=class_sort_key)
+
+            # ============================================================
+            # Shared class legend
+            # ============================================================
+
+            def create_class_legend(class_ids, colors, class_images):
+
+                legend_items = []
+
+                for class_id in class_ids:
+
+                    color = colors[str(class_id)]
+                    img_src = class_images.get(str(class_id))
+
+                    # Image or placeholder
+                    if img_src:
+
+                        image = html.Img(
+                            src=img_src,
+                            style={
+                                "width": "40px",
+                                "height": "40px",
+                                "borderRadius": "50%",
+                                "objectFit": "cover",
+                                "flexShrink": "0"
+                            }
+                        )
+
+                    else:
+
+                        image = html.Div(
+                            "",
+                            style={
+                                "width": "40px",
+                                "height": "40px",
+                                "borderRadius": "50%",
+                                "backgroundColor": "#eeeeee",
+                                "border": "1px solid #cccccc",
+                                "flexShrink": "0"
+                            }
+                        )
+
+                    legend_items.append(
+                        html.Div(
+                            [
+                                image,
+
+                                html.Div(
+                                    style={
+                                        "width": "18px",
+                                        "height": "4px",
+                                        "backgroundColor": color,
+                                        "flexShrink": "0"
+                                    }
+                                ),
+
+                                html.Span(
+                                    f"Class {class_id}",
+                                    style={"fontSize": "13px"}
+                                )
+                            ],
+                            style={
+                                "display": "flex",
+                                "alignItems": "center",
+                                "gap": "7px",
+                                "padding": "5px 10px"
+                            }
+                        )
+                    )
+
+                return html.Div(
+                    legend_items,
+                    style={
+                        "display": "flex",
+                        "flexWrap": "wrap",
+                        "justifyContent": "center",
+                        "alignItems": "center",
+                        "gap": "8px",
+                        "padding": "10px"
+                    }
+                )
+
+            # ============================================================
+            # Dash application
+            # ============================================================
+
+            app = Dash(__name__)
+            app.title = "Scipion - Particle analysis"
+
+            # ============================================================
+            # Header with logos
+            # ============================================================
+
+            header_children = []
+
+            smartscope_icon = Path(__file__).parent / "../icon.png"
+
+            scipion_icon = (
+                Path(__file__).parent / "../objects/scipion_logo_normal.png"
+            )
+
+            logo_children = []
+
+            if smartscope_icon.exists():
+
+                logo_children.append(
+                    html.Img(
+                        src=(
+                            "data:image/png;base64,"
+                            + base64.b64encode(
+                                smartscope_icon.read_bytes()
+                            ).decode()
+                        ),
+                        style={"height": "50px"}
+                    )
+                )
+
+            if scipion_icon.exists():
+
+                logo_children.append(
+                    html.Img(
+                        src=(
+                            "data:image/png;base64,"
+                            + base64.b64encode(
+                                scipion_icon.read_bytes()
+                            ).decode()
+                        ),
+                        style={"height": "50px"}
+                    )
+                )
+
+            header_children.append(
+                html.Div(
+                    logo_children,
+                    style={
+                        "display": "flex",
+                        "alignItems": "center",
+                        "gap": "15px"
+                    }
+                )
+            )
+
+            project_info = [
+                html.Div(f"Scipion project:  {self._project.getShortName()}")
+            ]
+
+            if session_details:
+                project_info.extend(
+                    html.Div(line)
+                    for line in session_details.split("\n")
+                )
+
+            header_children.append(
+                html.Div(
+                    project_info,
+                    style={"fontSize": "14px"}
+                )
+            )
+
+            header = html.Div(
+                header_children,
+                style={
+                    "display": "flex",
+                    "flexDirection": "row",
+                    "alignItems": "center",
+                    "gap": "30px",
+                    "padding": "15px",
+                    "width": "100%",
+                    "boxSizing": "border-box"
+                }
+            )
+
+            # ============================================================
+            # Graph layout
+            # ============================================================
+
+            # First row: A1, A2 and A3
+            top_graphs = []
+
+            for name in ("A1", "A2", "A3"):
+
+                if name in figures:
+
+                    top_graphs.append(
+                        dcc.Graph(
+                            id=f"graph-{name}",
+                            figure=figures[name],
+                            config={"responsive": True},
+                            style={
+                                "width": "100%",
+                                "minWidth": "0"
+                            }
+                        )
+                    )
+
+            # Second row: one shared legend + C + C2
+            bottom_graphs = []
+
+            if class_legend_ids:
+
+                bottom_graphs.append(
+                    create_class_legend(
+                        class_legend_ids,
+                        class_colors,
+                        class_legend_images
+                    )
+                )
+
+            for graph_name in ("C", "C2"):
+
+                if graph_name in figures:
+
+                    bottom_graphs.append(
+                        dcc.Graph(
+                            id=f"graph-{graph_name}",
+                            figure=figures[graph_name],
+                            config={"responsive": True},
+                            style={"width": "100%"}
+                        )
+                    )
+
+            app.layout = html.Div(
+                [
+                    header,
+
+                    # First row: A1, A2 and A3
+                    html.Div(
+                        top_graphs,
+                        style={
+                            "display": "grid",
+                            "gridTemplateColumns": (
+                                f"repeat({len(top_graphs)}, minmax(0, 1fr))"
+                            ) if top_graphs else "none",
+                            "gap": "15px",
+                            "width": "100%",
+                            "alignItems": "start"
+                        }
+                    ),
+
+                    # Second row: shared legend, C and C2
+                    html.Div(
+                        bottom_graphs,
+                        style={
+                            "width": "100%",
+                            "marginTop": "20px"
+                        }
+                    )
+                ],
+                style={
+                    "display": "flex",
+                    "flexDirection": "column",
+                    "alignItems": "center",
+                    "width": "100%",
+                    "padding": "10px",
+                    "boxSizing": "border-box"
+                }
+            )
+
+            # ============================================================
+            # Launch Dash server
+            # ============================================================
+
+            def open_browser():
+                webbrowser.open("http://127.0.0.1:8050/")
+
+            def run_dash():
+                app.run_server(debug=False, port=8050, use_reloader=False)
+
+            threading.Thread(target=run_dash, daemon=True).start()
+            threading.Timer(1, open_browser).start()
+
+            print("Server Dash running: http://127.0.0.1:8050/")
+
+
 
 '''
+
 def plotlySetup(json_path):
     # ============================================================
     # Load JSON data
@@ -1830,5 +2641,7 @@ if __name__ == "__main__":
     json_path = "/home/agarcia/Downloads/ChatG_noMic.json"
 
     plotlySetup(json_path)
+    
+
 
 '''
