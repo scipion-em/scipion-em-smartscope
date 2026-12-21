@@ -1421,29 +1421,30 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
             # C - Good particle percentage by 2D class
             # ============================================================
 
-            class_images = self._getClassImages()
+            if class_data_C:
+                # ============================================================
+                # C - Good particle distribution by 2D class
+                # ============================================================
+                class_images = self._getClassImages()
 
-            # ============================================================
-            # C - Good particle distribution by 2D class
-            # ============================================================
+                section_C = data.get("C_GoodPartPercentClass", {})
 
-            section_C = data.get("C_GoodPartPercentClass", {})
+                class_data_percent = section_C.get("class_share_per_bin_percentages")
 
-            class_data_percent = section_C.get("class_share_per_bin_percentages")
+                if not class_data_percent:
+                    class_data_percent = section_C.get("class_good_percentages", {})
 
-            if not class_data_percent:
-                class_data_percent = section_C.get("class_good_percentages", {})
+                if section_C.get("class_share_per_bin_percentages"):
+                    c_y_max = 100
+                else:
+                    c_y_max = max(
+                        max(values)
+                        for values in class_data_percent.values()
+                        if values
+                    ) if class_data_percent else 100
 
-            if section_C.get("class_share_per_bin_percentages"):
-                c_y_max = 100
-            else:
-                c_y_max = max(
-                    max(values)
-                    for values in class_data_percent.values()
-                    if values
-                ) if class_data_percent else 100
+                c_y_max *= 1.05
 
-            c_y_max *= 1.05
 
             def create_C(selected_class=None):
 
