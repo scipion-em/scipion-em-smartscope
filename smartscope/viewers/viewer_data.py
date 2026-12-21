@@ -1421,14 +1421,67 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
             # C - Good particle percentage by 2D class
             # ============================================================
 
-            def create_C():
+            class_images = self._getClassImages()
 
-                class_images = self._getClassImages()
+            # ============================================================
+            # C - Good particle distribution by 2D class
+            # ============================================================
+
+            def create_C(selected_class=None):
 
                 section = data.get("C_GoodPartPercentClass")
 
                 if not section:
                     return None
+
+                # --------------------------------------------------------
+                # Selected class: absolute particle counts
+                # --------------------------------------------------------
+
+                if selected_class is not None:
+
+                    class_data = section.get("class_good_count", {})
+                    values = class_data.get(str(selected_class))
+
+                    if not validate_data(values, f"C.class_good_count[{selected_class}]"):
+                        return None
+
+                    color = class_colors[str(selected_class)]
+
+                    fig = create_figure(
+                        f"C - Good particles distribution: Class {selected_class}",
+                        "Number of good particles",
+                        height=550
+                    )
+
+                    fig.add_trace(go.Scatter(
+                        x=bin_centers,
+                        y=values,
+                        name=f"Class {selected_class}",
+                        mode="lines",
+                        stackgroup="one",
+                        line=dict(
+                            width=1,
+                            color=color,
+                            shape="spline"
+                        ),
+                        fillcolor=color,
+                        showlegend=False,
+                        hovertemplate=(
+                            f"<b>Class {selected_class}</b><br>"
+                            "Mean Hole Intensity: %{x}<br>"
+                            "Good particles: %{y:,.0f}"
+                            "<extra></extra>"
+                        )
+                    ))
+
+                    fig.update_yaxes(rangemode="tozero")
+
+                    return fig, [str(selected_class)], class_colors, class_images
+
+                # --------------------------------------------------------
+                # All classes: original percentage distribution
+                # --------------------------------------------------------
 
                 class_data = section.get("class_share_per_bin_percentages")
 
@@ -1453,7 +1506,6 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
                 )
 
                 class_ids = sorted(class_data.keys(), key=class_sort_key)
-
                 valid_class_ids = []
 
                 for class_id in class_ids:
@@ -1482,7 +1534,7 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
                         fillcolor=color,
                         hovertemplate=(
                             f"<b>Class {class_id}</b><br>"
-                            "Bin: %{x}<br>"
+                            "Mean Hole Intensity: %{x}<br>"
                             "Percentage: %{y:.2f}%"
                             "<extra></extra>"
                         )
@@ -1656,33 +1708,49 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
                             }
                         )
 
-                    legend_items.append(
-                        html.Div(
-                            [
-                                image,
+                image_button = html.Button(
+                    image,
+                    id={
+                        "type": "class-image",
+                        "index": str(class_id)
+                    },
+                    n_clicks=0,
+                    title=f"Show Class {class_id}",
+                    style={
+                        "background": "none",
+                        "border": "none",
+                        "padding": "0",
+                        "cursor": "pointer"
+                    }
+                )
 
-                                html.Div(
-                                    style={
-                                        "width": "18px",
-                                        "height": "4px",
-                                        "backgroundColor": color,
-                                        "flexShrink": "0"
-                                    }
-                                ),
+                legend_items.append(
+                    html.Div(
+                        [
+                            image_button,
 
-                                html.Span(
-                                    f"Class {class_id}",
-                                    style={"fontSize": "13px"}
-                                )
-                            ],
-                            style={
-                                "display": "flex",
-                                "alignItems": "center",
-                                "gap": "7px",
-                                "padding": "5px 10px"
-                            }
-                        )
+                            html.Div(
+                                style={
+                                    "width": "18px",
+                                    "height": "4px",
+                                    "backgroundColor": color,
+                                    "flexShrink": "0"
+                                }
+                            ),
+
+                            html.Span(
+                                f"Class {class_id}",
+                                style={"fontSize": "13px"}
+                            )
+                        ],
+                        style={
+                            "display": "flex",
+                            "alignItems": "center",
+                            "gap": "7px",
+                            "padding": "5px 10px"
+                        }
                     )
+                )
 
                 return html.Div(
                     legend_items,
@@ -1918,9 +1986,6 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
     def _getClassImages(self):
         class_images = {}
 
-        debug_dir = self.protocol._getExtraPath("debug_class_images")
-        os.makedirs(debug_dir, exist_ok=True)
-
         self.classImagesDict = {}
 
         if self.protocol.goodClassesOrigin.get() == 0:
@@ -1945,15 +2010,7 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
 
         class_images_dict = getattr(self, 'classImagesDict', {})
 
-        print("\n========== DEBUG CLASS IMAGES ==========")
-        print("Number of classes:", len(class_images_dict))
-        print("Debug directory:", debug_dir)
-
         for class_id, img_ref in class_images_dict.items():
-
-            print(f"\nClass ID: {class_id}")
-            print(f"Image reference: {img_ref}")
-
             if not img_ref:
                 print("WARNING: Empty image reference")
                 continue
@@ -1962,19 +2019,9 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
                 idx, path_mrc = img_ref.split('@')
                 idx = int(idx)
 
-                print("MRC path:", path_mrc)
-                print("Original index:", idx)
-                print("File exists:", os.path.exists(path_mrc))
-
                 with mrcfile.open(path_mrc) as mrc:
-
-                    print("MRC shape:", mrc.data.shape)
-
                     idx = idx % mrc.data.shape[0]
                     img_data = mrc.data[idx - 1].copy()
-
-                print("Image shape:", img_data.shape)
-                print("Image min/max:", img_data.min(), img_data.max())
 
                 img_norm = 255 * (
                         (img_data - img_data.min()) /
@@ -1985,15 +2032,12 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
 
                 img_pil = PILImage.fromarray(img_norm)
 
-                # Save PNG to disk
-                png_path = os.path.join(
-                    debug_dir, f"class_{class_id}.png"
-                )
-
-                img_pil.save(png_path)
-
-                print("PNG saved:", png_path)
-                print("PNG size:", os.path.getsize(png_path))
+                # # Save PNG to disk
+                # png_path = os.path.join(
+                #     debug_dir, f"class_{class_id}.png"
+                # )
+                #
+                # img_pil.save(png_path)
 
                 # Encode to Base64
                 buffer = io.BytesIO()
@@ -2007,15 +2051,10 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
                     f"data:image/png;base64,{encoded}"
                 )
 
-                print("Base64 length:", len(encoded))
-
             except Exception as e:
                 print(f"ERROR class {class_id}: {e}")
                 import traceback
                 traceback.print_exc()
-
-        print("\nImages successfully loaded:", len(class_images))
-        print("========================================\n")
 
         return class_images
 
