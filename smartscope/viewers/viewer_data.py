@@ -59,7 +59,7 @@ from PIL import Image as PILImage, ImageDraw
 
 # === Local Application Imports ===
 from smartscope import Plugin
-from ..constants import SMARTSCOPE_TOKEN, SMARTSCOPE_LOCALHOST, SMARTSCOPE_DATA_SESSION_PATH, TO_PLOT_JSON
+from ..constants import SMARTSCOPE_TOKEN, SMARTSCOPE_LOCALHOST, SMARTSCOPE_DATA_SESSION_PATH, TO_PLOT_JSON, ATTEMPTS_FREE_PORT
 from ..pyclient.basic import MainPyClient
 #from ..objects.dataCollection import *
 
@@ -1192,15 +1192,44 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
                     customdata = np.column_stack((passed, acquired))
 
                 fig = create_figure(
-                    "A1 - Micrographs pass",
+                    "A1 - Micrographs pass filter (transparency by number of micrographs)",
                     "Micrographs pass (%)"
                 )
+
+                # Assign transparency based on the number of acquired micrographs
+                if validate_data(acquired, "A1.acquired_counts"):
+                    max_acquired = max(acquired) if acquired else 0
+
+                    if max_acquired > 0:
+                        thresholds = [
+                            max_acquired * 0.34,
+                            max_acquired * 0.67,
+                        ]
+
+                        opacities = []
+                        for count in acquired:
+                            if count <= thresholds[0]:
+                                opacities.append(0.30)
+                            elif count <= thresholds[1]:
+                                opacities.append(0.65)
+                            else:
+                                opacities.append(1.0)
+
+                        colors = [
+                            f"rgba(125, 73, 138, {opacity})"
+                            for opacity in opacities
+                        ]
+                    else:
+                        colors = ["rgba(125, 73, 138, 0.25)"] * len(acquired)
+                else:
+                    colors = "#7d498a"
+
 
                 fig.add_trace(go.Bar(
                     x=bin_centers,
                     y=percentages,
                     name="Percent micrographs pass the filter",
-                    marker=dict(color="#7d498a"),
+                    marker=dict(color=colors),
                     text=[
                         label if value != 0 else ""
                         for label, value in zip(labels, percentages)
@@ -1815,16 +1844,45 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
             # Launch Dash server
             # ============================================================
 
+            import socket
+
+            def find_free_port(start_port=8050, max_attempts=ATTEMPTS_FREE_PORT):
+                for port in range(start_port, start_port + max_attempts):
+                    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                        try:
+                            s.bind(("127.0.0.1", port))
+                            return port
+                        except OSError:
+                            continue
+
+                raise RuntimeError(
+                    f"Cannot start Dash: all {max_attempts} ports "
+                    f"({start_port}-{start_port + max_attempts - 1}) are occupied.\n\n"
+                    "To identify the processes using these ports, run:\n"
+                    f"  lsof -i :{start_port}-{start_port + max_attempts - 1}\n\n"
+                    "To stop a specific process, run:\n"
+                    "  kill <PID>\n\n"
+                    "If the process does not stop, you can force it with:\n"
+                    "  kill -9 <PID>"
+                )
+
+            port = find_free_port(start_port=8050, max_attempts=5)
+
             def open_browser():
-                webbrowser.open("http://127.0.0.1:8050/")
+                webbrowser.open(f"http://127.0.0.1:{port}/")
 
             def run_dash():
-                app.run_server(debug=False, port=8050, use_reloader=False)
+                app.run_server(
+                    debug=False,
+                    host="127.0.0.1",
+                    port=port,
+                    use_reloader=False
+                )
 
             threading.Thread(target=run_dash, daemon=True).start()
             threading.Timer(1, open_browser).start()
 
-            print("Server Dash running: http://127.0.0.1:8050/")
+            print(f"Server Dash running: http://127.0.0.1:{port}/")
 
 
 

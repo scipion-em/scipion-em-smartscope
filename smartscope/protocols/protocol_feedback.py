@@ -614,6 +614,7 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
             ]
 
             if intensities:
+                intensities = self.IQR(intensities)
                 binEdges = np.histogram_bin_edges(intensities, bins=self.nBins)
                 binCenters = ((binEdges[:-1] + binEdges[1:]) / 2).tolist()
                 binEdges = binEdges.tolist()
@@ -927,6 +928,21 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
     def sturgesBinsCalc(self, numElementes):
         import math
         return int(round(1 + math.log2(numElementes)))
+
+    def IQR(self, intensityList):
+        q1 = np.percentile(intensityList, 25)
+        q3 = np.percentile(intensityList, 75)
+
+        iqr = q3 - q1
+
+        lower = q1 - TUKEY_CRITERIA * iqr
+        upper = q3 + TUKEY_CRITERIA * iqr
+
+        filtered_data = [
+            x for x in intensityList
+            if lower <= x <= upper
+        ]
+        return filtered_data
 
 
     # --------------------------- OUTPUTS ------------------------------------

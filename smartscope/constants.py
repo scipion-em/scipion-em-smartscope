@@ -32,3 +32,5 @@ SMARTSCOPE_DATA_SESSION_PATH = 'SMARTSCOPE_DATA_SESSION_PATH'
 
 GRID_STATISTIC_FILE = 'grid_statistics_'
 TO_PLOT_JSON = 'to_plot_'
+TUKEY_CRITERIA = 2.5 # For IQR method. 1.5 standar, higher more permisive
+ATTEMPTS_FREE_PORT = 5
