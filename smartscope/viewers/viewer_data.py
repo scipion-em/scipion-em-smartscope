@@ -47,7 +47,7 @@ from pathlib import Path
 
 # === Third-Party Library Imports ===
 import dash
-from dash import Dash, dcc, html, Output, Input
+from dash import Dash, dcc, html, Output, Input, ALL, callback_context
 from dash.dependencies import Input, Output, State
 import matplotlib.pyplot as plt
 import mrcfile
@@ -1682,7 +1682,6 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
 
                     # Image or placeholder
                     if img_src:
-
                         image = html.Img(
                             src=img_src,
                             style={
@@ -1693,9 +1692,7 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
                                 "flexShrink": "0"
                             }
                         )
-
                     else:
-
                         image = html.Div(
                             "",
                             style={
@@ -1708,49 +1705,47 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
                             }
                         )
 
-                image_button = html.Button(
-                    image,
-                    id={
-                        "type": "class-image",
-                        "index": str(class_id)
-                    },
-                    n_clicks=0,
-                    title=f"Show Class {class_id}",
-                    style={
-                        "background": "none",
-                        "border": "none",
-                        "padding": "0",
-                        "cursor": "pointer"
-                    }
-                )
-
-                legend_items.append(
-                    html.Div(
-                        [
-                            image_button,
-
-                            html.Div(
-                                style={
-                                    "width": "18px",
-                                    "height": "4px",
-                                    "backgroundColor": color,
-                                    "flexShrink": "0"
-                                }
-                            ),
-
-                            html.Span(
-                                f"Class {class_id}",
-                                style={"fontSize": "13px"}
-                            )
-                        ],
+                    image_button = html.Button(
+                        image,
+                        id={
+                            "type": "class-image",
+                            "index": str(class_id)
+                        },
+                        n_clicks=0,
+                        title=f"Show Class {class_id}",
                         style={
-                            "display": "flex",
-                            "alignItems": "center",
-                            "gap": "7px",
-                            "padding": "5px 10px"
+                            "background": "none",
+                            "border": "none",
+                            "padding": "0",
+                            "cursor": "pointer"
                         }
                     )
-                )
+
+                    legend_items.append(
+                        html.Div(
+                            [
+                                image_button,
+                                html.Div(
+                                    style={
+                                        "width": "18px",
+                                        "height": "4px",
+                                        "backgroundColor": color,
+                                        "flexShrink": "0"
+                                    }
+                                ),
+                                html.Span(
+                                    f"Class {class_id}",
+                                    style={"fontSize": "13px"}
+                                )
+                            ],
+                            style={
+                                "display": "flex",
+                                "alignItems": "center",
+                                "gap": "7px",
+                                "padding": "5px 10px"
+                            }
+                        )
+                    )
 
                 return html.Div(
                     legend_items,
@@ -1880,8 +1875,30 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
             # Second row: one shared legend + C + C2
             bottom_graphs = []
 
-            if class_legend_ids:
+            if "C" in figures and class_legend_ids:
+                bottom_graphs.append(
+                    html.Div(
+                        html.Button(
+                            "All 2Dclass areas",
+                            id="all-classes",
+                            n_clicks=0,
+                            style={
+                                "padding": "8px 16px",
+                                "cursor": "pointer",
+                                "border": "1px solid #cccccc",
+                                "borderRadius": "5px",
+                                "backgroundColor": "#f5f5f5"
+                            }
+                        ),
+                        style={
+                            "display": "flex",
+                            "justifyContent": "center",
+                            "padding": "10px"
+                        }
+                    )
+                )
 
+            if class_legend_ids:
                 bottom_graphs.append(
                     create_class_legend(
                         class_legend_ids,
@@ -1939,6 +1956,48 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
                     "boxSizing": "border-box"
                 }
             )
+
+            # ============================================================
+            # Interactive class selection
+            # ============================================================
+
+            if "C" in figures and class_legend_ids:
+
+                @app.callback(
+                    Output("graph-C", "figure"),
+                    [
+                        Input(
+                            {"type": "class-image", "index": ALL},
+                            "n_clicks"
+                        ),
+                        Input("all-classes", "n_clicks")
+                    ]
+                )
+                def update_class_graph(class_clicks, all_clicks):
+
+                    triggered = callback_context.triggered
+
+                    if not triggered or triggered[0]["prop_id"] == ".":
+                        return figures["C"]
+
+                    prop_id = triggered[0]["prop_id"]
+                    component_id = prop_id.rsplit(".", 1)[0]
+
+                    # Restore all classes
+                    if component_id == "all-classes":
+                        return create_C()[0]
+
+                    # Selected class image
+                    try:
+                        triggered_id = json.loads(component_id)
+                        selected_class = triggered_id["index"]
+
+                    except (ValueError, KeyError, TypeError):
+                        return figures["C"]
+
+                    result = create_C(selected_class)
+
+                    return result[0] if result else figures["C"]
 
             # ============================================================
             # Launch Dash server
