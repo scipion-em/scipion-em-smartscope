@@ -1427,6 +1427,24 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
             # C - Good particle distribution by 2D class
             # ============================================================
 
+            section_C = data.get("C_GoodPartPercentClass", {})
+
+            class_data_percent = section_C.get("class_share_per_bin_percentages")
+
+            if not class_data_percent:
+                class_data_percent = section_C.get("class_good_percentages", {})
+
+            if section_C.get("class_share_per_bin_percentages"):
+                c_y_max = 100
+            else:
+                c_y_max = max(
+                    max(values)
+                    for values in class_data_percent.values()
+                    if values
+                ) if class_data_percent else 100
+
+            c_y_max *= 1.05
+
             def create_C(selected_class=None):
 
                 section = data.get("C_GoodPartPercentClass")
@@ -1435,69 +1453,81 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
                     return None
 
                 # --------------------------------------------------------
-                # Selected class: absolute particle counts
+                # Percentage data
+                # --------------------------------------------------------
+
+                class_data = section.get("class_share_per_bin_percentages")
+
+                if not class_data:
+                    class_data = section.get("class_good_percentages", {})
+
+                if not class_data:
+                    return None
+
+                # --------------------------------------------------------
+                # Selected class: percentage distribution
                 # --------------------------------------------------------
 
                 if selected_class is not None:
 
-                    class_data = section.get("class_good_count", {})
-                    values = class_data.get(str(selected_class))
+                    class_id = str(selected_class)
 
-                    if not validate_data(values, f"C.class_good_count[{selected_class}]"):
+                    values = class_data.get(class_id)
+
+                    if values is None:
+                        print(f"WARNING: Class {class_id} not found in percentage data.")
                         return None
 
-                    color = class_colors[str(selected_class)]
+                    if not validate_data(values, f"C.class_percentages[{class_id}]"):
+                        return None
+
+                    color = class_colors[class_id]
 
                     fig = create_figure(
-                        f"C - Good particles distribution: Class {selected_class}",
-                        "Number of good particles",
+                        f"C - Good particles distribution: Class {class_id}",
+                        "Good particles per class (%)",
                         height=550
                     )
 
                     fig.add_trace(go.Scatter(
                         x=bin_centers,
                         y=values,
-                        name=f"Class {selected_class}",
+                        name=f"Class {class_id}",
                         mode="lines",
-                        stackgroup="one",
                         line=dict(
                             width=1,
                             color=color,
                             shape="spline"
                         ),
+                        fill="tozeroy",
                         fillcolor=color,
                         showlegend=False,
                         hovertemplate=(
-                            f"<b>Class {selected_class}</b><br>"
+                            f"<b>Class {class_id}</b><br>"
                             "Mean Hole Intensity: %{x}<br>"
-                            "Good particles: %{y:,.0f}"
+                            "Percentage: %{y:.2f}%"
                             "<extra></extra>"
                         )
                     ))
 
-                    fig.update_yaxes(rangemode="tozero")
+                    if section.get("class_share_per_bin_percentages"):
+                        fig.update_yaxes(range=[0, 100])
+                    else:
+                        fig.update_yaxes(rangemode="tozero")
 
-                    return fig, [str(selected_class)], class_colors, class_images
+                    return fig, [class_id], class_colors, class_images
 
                 # --------------------------------------------------------
-                # All classes: original percentage distribution
+                # All classes
                 # --------------------------------------------------------
-
-                class_data = section.get("class_share_per_bin_percentages")
 
                 y_title = "Good particles per class (%)"
+
                 chart_title = "C - Good particles distribution by 2D class"
 
-                if not class_data:
-                    class_data = section.get("class_good_percentages")
-
+                if not section.get("class_share_per_bin_percentages"):
                     y_title = "Percentage within each class (%)"
-                    chart_title = (
-                        "C - Good particles distribution across bins by 2D class"
-                    )
-
-                if not class_data:
-                    return None
+                    chart_title = "C - Good particles distribution across bins by 2D class"
 
                 fig = create_figure(
                     chart_title,
@@ -1549,18 +1579,65 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
                     fig.update_yaxes(range=[0, 100])
 
                 return fig, valid_class_ids, class_colors, class_images
-
             # ============================================================
             # C2 - Absolute number of good particles by 2D class
             # ============================================================
 
-            def create_C2():
+            def create_C2(selected_class=None):
 
                 section = data.get("C_GoodPartPercentClass", {})
                 class_data = section.get("class_good_count", {})
 
                 if not class_data:
                     return None
+
+                # --------------------------------------------------------
+                # Selected class: show only its area
+                # --------------------------------------------------------
+
+                if selected_class is not None:
+
+                    values = class_data.get(str(selected_class))
+
+                    if not validate_data(values, f"C2.class_good_count[{selected_class}]"):
+                        return None
+
+                    color = class_colors[str(selected_class)]
+
+                    fig = create_figure(
+                        f"C2 - Total good particles: Class {selected_class}",
+                        "Number of good particles",
+                        height=550
+                    )
+
+                    fig.add_trace(go.Scatter(
+                        x=bin_centers,
+                        y=values,
+                        name=f"Class {selected_class}",
+                        mode="lines",
+                        stackgroup="one",
+                        line=dict(
+                            color=color,
+                            width=1,
+                            shape="spline"
+                        ),
+                        fillcolor=color,
+                        showlegend=False,
+                        hovertemplate=(
+                            f"<b>Class {selected_class}</b><br>"
+                            "Bin: %{x}<br>"
+                            "Particles: %{y:,.0f}"
+                            "<extra></extra>"
+                        )
+                    ))
+
+                    fig.update_yaxes(rangemode="tozero")
+
+                    return fig, [str(selected_class)], class_colors, {}
+
+                # --------------------------------------------------------
+                # All classes
+                # --------------------------------------------------------
 
                 fig = create_figure(
                     "C2 - Total good particles by 2D class",
@@ -1685,11 +1762,12 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
                         image = html.Img(
                             src=img_src,
                             style={
-                                "width": "60px",
-                                "height": "60px",
+                                "width": "70px",
+                                "height": "70px",
                                 "borderRadius": "50%",
                                 "objectFit": "cover",
-                                "flexShrink": "0"
+                                "flexShrink": "0",
+                                "border": f"2px solid {color}"
                             }
                         )
                     else:
@@ -1879,7 +1957,7 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
                 bottom_graphs.append(
                     html.Div(
                         html.Button(
-                            "All 2Dclass areas",
+                            "View all 2D-class areas",
                             id="all-classes",
                             n_clicks=0,
                             style={
@@ -1961,10 +2039,13 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
             # Interactive class selection
             # ============================================================
 
-            if "C" in figures and class_legend_ids:
+            if "C" in figures and "C2" in figures and class_legend_ids:
 
                 @app.callback(
-                    Output("graph-C", "figure"),
+                    [
+                        Output("graph-C", "figure"),
+                        Output("graph-C2", "figure")
+                    ],
                     [
                         Input(
                             {"type": "class-image", "index": ALL},
@@ -1978,14 +2059,14 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
                     triggered = callback_context.triggered
 
                     if not triggered or triggered[0]["prop_id"] == ".":
-                        return figures["C"]
+                        return figures["C"], figures["C2"]
 
                     prop_id = triggered[0]["prop_id"]
                     component_id = prop_id.rsplit(".", 1)[0]
 
                     # Restore all classes
                     if component_id == "all-classes":
-                        return create_C()[0]
+                        return create_C()[0], create_C2()[0]
 
                     # Selected class image
                     try:
@@ -1993,12 +2074,15 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
                         selected_class = triggered_id["index"]
 
                     except (ValueError, KeyError, TypeError):
-                        return figures["C"]
+                        return figures["C"], figures["C2"]
 
-                    result = create_C(selected_class)
+                    result_C = create_C(selected_class)
+                    result_C2 = create_C2(selected_class)
 
-                    return result[0] if result else figures["C"]
-
+                    return (
+                        result_C[0] if result_C else figures["C"],
+                        result_C2[0] if result_C2 else figures["C2"]
+                    )
             # ============================================================
             # Launch Dash server
             # ============================================================
