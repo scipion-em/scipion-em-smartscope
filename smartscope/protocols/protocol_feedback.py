@@ -144,10 +144,10 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
                       help='Set of Classes2D calculated by a classifier')
         groupClass.addParam('goodClassesOrigin', params.EnumParam, default=0,
                       condition='particles_2DClass==2',
-                      choices=['Relion', 'Cryoasses'],
+                      choices=['setOfClasses2D (Xmipp, Relion and Cryoasses', 'setOfAverages (Cryoasses)'],
                       display=params.EnumParam.DISPLAY_HLIST,
                       label='Select the protocol that generate the good2Dclasses ranked',
-                      help='Relion generates setOf2DClasses and Cryoasses SetOfAverages, select the protocol the good classes come from.')
+                      help='Xmipp and Relion generates setOf2DClasses and Cryoasses SetOfAverages or setOf2DClasses depend on the orign, select the protocol the good classes come from.')
         groupClass.addParam('goodClasses2DRelion', params.PointerParam,
                        condition='goodClassesOrigin==0 and particles_2DClass==2',
                        pointerClass='SetOfClasses2D',

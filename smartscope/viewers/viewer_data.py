@@ -56,6 +56,9 @@ import numpy as np
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from PIL import Image as PILImage, ImageDraw
+import io
+import mrcfile
+import socket
 
 # === Local Application Imports ===
 from smartscope import Plugin
@@ -1191,8 +1194,9 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
                 ):
                     customdata = np.column_stack((passed, acquired))
 
+
                 fig = create_figure(
-                    "A1 - Micrographs pass filter (transparency by number of micrographs)",
+                    "A1 - Micrographs pass filter<br>Transparency by number of micrographs",
                     "Micrographs pass (%)"
                 )
 
@@ -1355,15 +1359,43 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
                     customdata = np.column_stack((good, bad, total))
 
                 fig = create_figure(
-                    "A3 - Good particles percentage",
+                    "A3 - Good particles percentage<br>Transparency by number of micrographs",
                     "Good particles (%)"
                 )
+
+                # Assign transparency based on the total number of particles
+                if validate_data(total, "A3.total_counts"):
+                    max_total = max(total) if total else 0
+
+                    if max_total > 0:
+                        thresholds = [
+                            max_total * 0.34,
+                            max_total * 0.67,
+                        ]
+
+                        opacities = []
+                        for count in total:
+                            if count <= thresholds[0]:
+                                opacities.append(0.30)
+                            elif count <= thresholds[1]:
+                                opacities.append(0.65)
+                            else:
+                                opacities.append(1.0)
+
+                        colors = [
+                            f"rgba(0, 150, 0, {opacity})"
+                            for opacity in opacities
+                        ]
+                    else:
+                        colors = ["rgba(0, 150, 0, 0.25)"] * len(total)
+                else:
+                    colors = "rgba(0,150,0,0.65)"
 
                 fig.add_trace(go.Bar(
                     x=bin_centers,
                     y=percentages,
                     name="Good particles",
-                    marker=dict(color="rgba(0,150,0,0.65)"),
+                    marker=dict(color=colors),
                     text=[
                         label if value != 0 else ""
                         for label, value in zip(labels, percentages)
@@ -1391,7 +1423,7 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
 
             def create_C():
 
-                class_images = {}
+                class_images = self._getClassImages()
 
                 section = data.get("C_GoodPartPercentClass")
 
@@ -1602,8 +1634,8 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
                         image = html.Img(
                             src=img_src,
                             style={
-                                "width": "40px",
-                                "height": "40px",
+                                "width": "60px",
+                                "height": "60px",
                                 "borderRadius": "50%",
                                 "objectFit": "cover",
                                 "flexShrink": "0"
@@ -1844,7 +1876,6 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
             # Launch Dash server
             # ============================================================
 
-            import socket
 
             def find_free_port(start_port=8050, max_attempts=ATTEMPTS_FREE_PORT):
                 for port in range(start_port, start_port + max_attempts):
@@ -1884,7 +1915,109 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
 
             print(f"Server Dash running: http://127.0.0.1:{port}/")
 
+    def _getClassImages(self):
+        class_images = {}
 
+        debug_dir = self.protocol._getExtraPath("debug_class_images")
+        os.makedirs(debug_dir, exist_ok=True)
+
+        self.classImagesDict = {}
+
+        if self.protocol.goodClassesOrigin.get() == 0:
+            goodClasses2d = self.protocol.goodClasses2DRelion.get()
+        else:
+            totalC = self.protocol.totalClasses2D.get()
+            goodClasses2d = SetOfClasses2D.create(outputPath=self._getPath(), prefix='_goodC')
+            goodClasses2d.copyInfo(totalC)
+            listGood = []
+            for c in self.protocol.goodClasses2DCryoasses.get().iterItems():
+                listGood.append(c.getIndex())
+            enableFunc = lambda cls: cls.getObjId() in listGood
+            goodClasses2d.appendFromClasses(totalC, filterClassFunc=enableFunc)
+
+        for c in goodClasses2d:
+            representative = c.getRepresentative()
+
+            path_mrc = representative.getFileName()
+            classNumber = representative.getIndex()
+
+            self.classImagesDict[classNumber] = f"{classNumber}@{path_mrc}"
+
+        class_images_dict = getattr(self, 'classImagesDict', {})
+
+        print("\n========== DEBUG CLASS IMAGES ==========")
+        print("Number of classes:", len(class_images_dict))
+        print("Debug directory:", debug_dir)
+
+        for class_id, img_ref in class_images_dict.items():
+
+            print(f"\nClass ID: {class_id}")
+            print(f"Image reference: {img_ref}")
+
+            if not img_ref:
+                print("WARNING: Empty image reference")
+                continue
+
+            try:
+                idx, path_mrc = img_ref.split('@')
+                idx = int(idx)
+
+                print("MRC path:", path_mrc)
+                print("Original index:", idx)
+                print("File exists:", os.path.exists(path_mrc))
+
+                with mrcfile.open(path_mrc) as mrc:
+
+                    print("MRC shape:", mrc.data.shape)
+
+                    idx = idx % mrc.data.shape[0]
+                    img_data = mrc.data[idx - 1].copy()
+
+                print("Image shape:", img_data.shape)
+                print("Image min/max:", img_data.min(), img_data.max())
+
+                img_norm = 255 * (
+                        (img_data - img_data.min()) /
+                        (img_data.ptp() + 1e-6)
+                )
+
+                img_norm = img_norm.astype(np.uint8)
+
+                img_pil = PILImage.fromarray(img_norm)
+
+                # Save PNG to disk
+                png_path = os.path.join(
+                    debug_dir, f"class_{class_id}.png"
+                )
+
+                img_pil.save(png_path)
+
+                print("PNG saved:", png_path)
+                print("PNG size:", os.path.getsize(png_path))
+
+                # Encode to Base64
+                buffer = io.BytesIO()
+                img_pil.save(buffer, format="PNG")
+
+                encoded = base64.b64encode(
+                    buffer.getvalue()
+                ).decode("utf-8")
+
+                class_images[str(class_id)] = (
+                    f"data:image/png;base64,{encoded}"
+                )
+
+                print("Base64 length:", len(encoded))
+
+            except Exception as e:
+                print(f"ERROR class {class_id}: {e}")
+                import traceback
+                traceback.print_exc()
+
+        print("\nImages successfully loaded:", len(class_images))
+        print("========================================\n")
+
+        return class_images
 
 '''
 
