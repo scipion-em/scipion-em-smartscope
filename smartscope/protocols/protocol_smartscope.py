@@ -635,7 +635,7 @@ class smartscopeConnection(ProtImport, ProtStreamingBase):
     def setSessionURL(self):
         gridId = self.pyClient.getRouteFromID('grids', 'session', self.sessionId, dev=False)[0]['grid_id']
         URLSmartscopeGrid = self.pyClient.getURLFromGrid(gridId)
-        with open(os.path.join(self._getExtraPath(),'URLsmartscopeSession.txt'), 'w') as fi:
+        with open(os.path.join(self._getExtraPath(),SMARTSCOPE_URL_SESION_FILE), 'w') as fi:
             fi.write(URLSmartscopeGrid)
 
     # --------------------------- VALIDATION functions -----------------------------------

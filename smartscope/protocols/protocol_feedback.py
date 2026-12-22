@@ -245,8 +245,8 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
         # Load Smartscope outputs and session info
         self.updateProtocolInputs()
         updatedProt = getUpdatedProtocol(self.getInputProtocol())
-        self.saveInExtraFile('urlSmartscope', open(os.path.join(updatedProt._getExtraPath(), 'URLsmartscopeSession.txt')).read())
-        self.saveInExtraFile('sessionDetails', open(os.path.join(updatedProt._getExtraPath(), 'summary.txt')).read())
+        self.saveInExtraFile(SMARTSCOPE_URL_SESION_FILE, open(os.path.join(updatedProt._getExtraPath(), SMARTSCOPE_URL_SESION_FILE)).read())
+        self.saveInExtraFile('sessionDetails.txt', open(os.path.join(updatedProt._getExtraPath(), 'summary.txt')).read())
 
         # Output sets
         if self.MicrographsF and (self.ParticlesFilter or self.Classes2DFilter):
@@ -267,7 +267,7 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
                   f'Classes2DFilter: {self.Classes2DFilter}\n')
 
     def saveInExtraFile(self, fileName, text):
-        fileP = self._getExtraPath(f"{fileName}.txt")
+        fileP = self._getExtraPath(fileName)
         with open(fileP, "w") as f:
             f.write(text)
 

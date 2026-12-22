@@ -156,7 +156,7 @@ class smartscopeFeedback2D(ProtImport, ProtStreamingBase):
         self.smartscopeConnectionProtocol = self.getInputProtocol()
         updatedProt = getUpdatedProtocol(self.smartscopeConnectionProtocol)
 
-        self.saveInExtraFile('urlSmartscope', open(os.path.join(updatedProt._getExtraPath(), 'URLsmartscopeSession.txt')).read())
+        self.saveInExtraFile(SMARTSCOPE_URL_SESION_FILE, open(os.path.join(updatedProt._getExtraPath(), SMARTSCOPE_URL_SESION_FILE)).read())
         self.saveInExtraFile('sessionDetails',  open(os.path.join(updatedProt._getExtraPath(), 'summary.txt')).read())
 
         if hasattr(updatedProt, 'Grids'):
@@ -525,7 +525,7 @@ class smartscopeFeedback2D(ProtImport, ProtStreamingBase):
 
 
     def saveInExtraFile(self, fileName, text):
-        fileP = self._getExtraPath(f"{fileName}.txt")
+        fileP = self._getExtraPath(fileName)
         file = open(fileP, "w")
         file.write(text)
 
