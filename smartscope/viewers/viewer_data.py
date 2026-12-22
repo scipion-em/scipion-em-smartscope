@@ -1260,11 +1260,12 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
 
             def create_A2():
 
-                section = data.get("A2_partCount")
+                section_A1 = data.get("A1_micPass")
+                passed = section_A1.get("pass_counts") if section_A1 else None
 
+                section = data.get("A2_partCount")
                 if not section:
                     return None
-
                 means = section.get("particle_means")
                 stds = section.get("particle_stds")
 
@@ -1285,18 +1286,48 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
                     )
 
                 fig = create_figure(
-                    "A2 - Mean particles per micrograph",
+                    "A2 - Mean particles per micrograph<br>Transparency by number of micrographs pass filters",
                     "Mean number of particles"
                 )
+
+                # Assign transparency based on the number of acquired micrographs
+                if validate_data(passed, "A1.pass_count"):
+                    max_acquired = max(passed) if passed else 0
+
+                    if max_acquired > 0:
+                        thresholds = [
+                            max_acquired * 0.34,
+                            max_acquired * 0.67,
+                        ]
+
+                        opacities = []
+                        for count in passed:
+                            if count <= thresholds[0]:
+                                opacities.append(0.30)
+                            elif count <= thresholds[1]:
+                                opacities.append(0.65)
+                            else:
+                                opacities.append(1.0)
+
+                        colors = [
+                            f"rgba(125, 73, 138, {opacity})"
+                            for opacity in opacities
+                        ]
+                    else:
+                        colors = ["rgba(125, 73, 138, 0.25)"] * len(passed)
+                else:
+                    colors = "#7d498a"
+
+
 
                 fig.add_trace(go.Bar(
                     x=bin_centers,
                     y=means,
                     name="Mean particles",
                     marker=dict(
-                        color="#7d498a",
+                        color=colors,
                         pattern_shape=".",
-                        pattern_fgcolor="rgb(196, 230, 200)",
+                        pattern_fgcolor="#D3D3D3",
                         pattern_size=7
                     ),
                     error_y=error_y,
