@@ -61,7 +61,8 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
     """
     _label = 'Feedback'
     _devStatus = BETA
-    _possibleOutputs = {'SetOfHoles': SetOfHoles,
+    _possibleOutputs = {'SetOfSquares': SetOfSquares,
+                        'SetOfHoles': SetOfHoles,
                         'SetOfHolesRejected': SetOfHoles,
                          'SetOfHolesPassFilter': SetOfHoles}
     percentBins = ['0','10','20', '30', '40', '50', '60', '70', '80', '90']
@@ -251,16 +252,21 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
         self.saveInExtraFile('sessionDetails.txt', open(os.path.join(updatedProt._getExtraPath(), 'summary.txt')).read())
 
         # Output sets
+
+
         if self.MicrographsF and (self.ParticlesFilter or self.Classes2DFilter):
             self.SOH = SetOfHoles.create(outputPath=self._getPath(), suffix='All')
-            self.outputsToDefine = {'SetOfBestHoles': SetOfHoles.create(outputPath=self._getPath(), suffix='Best'),
+            self.outputsToDefine = {'SetOfSquares': SetOfSquares.create(outputPath=self._getPath(), suffix=''),
+                                'SetOfBestHoles': SetOfHoles.create(outputPath=self._getPath(), suffix='Best'),
                                 'SetOfHolesPass': SetOfHoles.create(outputPath=self._getPath(), prefix='Pass'),
                                 'SetOfHolesRejected': SetOfHoles.create(outputPath=self._getPath(), prefix='Rejected')}
         elif self.MicrographsF and not (self.ParticlesFilter or self.Classes2DFilter):
-            self.outputsToDefine = {'SetOfHolesPass': SetOfHoles.create(outputPath=self._getPath(), prefix='Pass'),
+            self.outputsToDefine = {'SetOfSquares': SetOfSquares.create(outputPath=self._getPath(), suffix=''),
+                                    'SetOfHolesPass': SetOfHoles.create(outputPath=self._getPath(), prefix='Pass'),
                                     'SetOfHolesRejected': SetOfHoles.create(outputPath=self._getPath(), prefix='Rejected')}
         else: #Just particles or 2DClasses
-            self.outputsToDefine = {'SetOfBestHoles':SetOfHoles.create(outputPath=self._getPath(), suffix='Best')}
+            self.outputsToDefine = {'SetOfSquares': SetOfSquares.create(outputPath=self._getPath(), suffix=''),
+                                    'SetOfBestHoles':SetOfHoles.create(outputPath=self._getPath(), suffix='Best')}
         self._defineOutputs(**self.outputsToDefine)
 
         # protocol parameters steps
@@ -346,7 +352,7 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
                         t1 = time.perf_counter()
                         self.collectHolesAndSquares()
                         t2 = time.perf_counter()
-                        self.info("[TIME]: collectHoles: %.3f s" % (t2 - t1))
+                        self.info("[TIME]: collect Holes and Squares: %.3f s" % (t2 - t1))
 
                         if self.MicrographsF:
                             t10 = time.perf_counter()
@@ -425,8 +431,8 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
             self.dictMovies[m.getMicName()] = m.clone()
             self.dictHoles[m.getHoleId()]['Acquired'] += 1
             self.dictHoles[m.getHoleId()]['Rejected'] += 1
-            self.dictSquares[m.getSquareID()]['Acquired'] += 1
-            self.dictSquares[m.getSquareID()]['Rejected'] += 1
+            self.dictSquares[m.getSquareId()]['Acquired'] += 1
+            self.dictSquares[m.getSquareId()]['Rejected'] += 1
 
 
         # MICROGRAPHS COLLECTION----------
@@ -440,12 +446,6 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
                 self.dictHoles[H_ID]['Rejected'] -= 1
                 self.dictSquares[SQ_ID]['Pass'] += 1
                 self.dictSquares[SQ_ID]['Rejected'] -= 1
-
-            for key, value in self.dictHoles.items():
-                #self.debug(f'{key} {value}')
-                hole = self.holes.getItem('_hole_id', key)
-                totalParts = int(value['particles'])
-                hole.setTotalParticles(totalParts)
 
             for hole_id, hole in self.dictHoles.items():
                 if hole['Pass'] >= hole['Rejected']:
@@ -492,21 +492,32 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
                     self.movieShapeY = movie.getDimensions()[1]
 
                 H_ID = movie.getHoleId()
+                SQ_ID = movie.getSquareId()
+
                 partClassID = p.getClassId()
                 # self.debug(f"micName: {p.getCoordinate().getMicName()} | H_ID: {H_ID}")
 
                 if p.getObjId() in good_ids:
                     self.dictHoles[H_ID]['goodParticles'] += 1
                     self.dictHoles[H_ID]['particles'] += 1
+                    self.dictSquares[SQ_ID]['goodParticles'] += 1
+                    self.dictSquares[SQ_ID]['particles'] += 1
 
                     if self.dictHoles[H_ID]['ClassDistribution'].get(partClassID):
                         self.dictHoles[H_ID]['ClassDistribution'][partClassID] += 1
                     else:
                         self.dictHoles[H_ID]['ClassDistribution'][partClassID] = 1
+
+                    if self.dictSquares[SQ_ID]['ClassDistribution'].get(partClassID):
+                        self.dictSquares[SQ_ID]['ClassDistribution'][partClassID] += 1
+                    else:
+                        self.dictSquares[SQ_ID]['ClassDistribution'][partClassID] = 1
                 # self.debug('H_ID: {}  resolution: {}'.format(H_ID, p.getCTF().getResolution()))
                 else:
                     self.dictHoles[H_ID]['badParticles'] += 1
                     self.dictHoles[H_ID]['particles'] += 1
+                    self.dictSquares[SQ_ID]['badParticles'] += 1
+                    self.dictSquares[SQ_ID]['particles'] += 1
                     # self.debug('hole: {} \t- movie: {}'.format(H_ID, os.path.basename(movie.getMicName())))
 
         # PARTICLES COLLECTION----------
@@ -521,7 +532,10 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
                     movie = self.movies.getItem("_micName", mic_name)
                     movie_cache[mic_name] = movie
                 H_ID = movie.getHoleId()
+                SQ_ID = movie.getSquareId()
                 self.dictHoles[H_ID]['particles'] += 1
+                self.dictSquares[SQ_ID]['particles'] += 1
+
 
     def collect2DClasses(self):
         if self.totalClasses2D.get() is not None:
@@ -971,6 +985,18 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
 
     def createOutputs(self):
         self.info('\nGenerating outputs ...')
+
+        if self.dictSquares:
+            for s in self.dictSquares.values():
+                self.SetOfSquares.copyInfo(self.squares)
+                square2Add_copy = Square()
+                square2Add_copy.copy(s['Square'], copyId=False)
+                self.SetOfSquares.append(square2Add_copy)
+                if self.hasAttribute('SetOfSquares'):
+                    self.SetOfSquares.write()
+                    outputAttr = getattr(self, 'SetOfSquares')
+                    outputAttr.copy(self.SetOfSquares, copyId=False)
+                    self._store(outputAttr)
 
         if self.MicrographsF:
             self.info('Outputs from micrographFilters')
