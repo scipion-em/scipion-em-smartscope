@@ -628,7 +628,8 @@ class smartscopeConnection(ProtImport, ProtStreamingBase):
         movie2Add.setGridId(movieSS['grid_id'])
         movie2Add.setHoleId(movieSS['hole_id'])
         movie2Add.setPixelSize(movieSS['pixel_size'])
-
+        hole = self.SOH.getItem("_hole_id", movieSS['hole_id']) #TODO ask A Jhonathan to provide sauqre_id in the highmag data
+        movie2Add.setSquareId(hole.getSquareId())
 
         SOMSS.append(movie2Add)
 

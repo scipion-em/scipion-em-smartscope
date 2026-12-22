@@ -461,12 +461,14 @@ class Square(Image):
         self._atlas_id = String()
         # DETAILED
         self._finder_name = String()
+        self._x = Integer()
+        self._y = Integer()
         self._stage_x = Float()
         self._stage_y = Float()
         self._stage_z = Float()
         self._content_type = Integer()
         self._selector_name = String()
-        self._selector_label = String()
+        self._selector_size = String()
         self._classifier_name = String()
         self._classifier_label = String()
 
@@ -531,6 +533,12 @@ class Square(Image):
     def setStageY(self, stageY):
         self._stage_y.set(stageY)
 
+    def setX(self, X):
+        self._x.set(X)
+
+    def setY(self, Y):
+        self._y.set(Y)
+
     def setStageZ(self, stageZ):
         self._stage_z.set(stageZ)
 
@@ -540,8 +548,8 @@ class Square(Image):
     def setSelectorName(self, name):
         self._selector_name.set(name)
 
-    def setSelectorLabel(self, label):
-        self._selector_label.set(label)
+    def setSelectorSize(self, label):
+        self._selector_size.set(label)
 
     def setClassifierName(self, name):
         self._classifier_name.set(name)
@@ -610,6 +618,12 @@ class Square(Image):
     def getStageY(self):
         return self._stage_y.get()
 
+    def getX(self):
+        return self._x.get()
+
+    def getY(self):
+        return self._y.get()
+
     def getStageZ(self):
         return self._stage_z.get()
 
@@ -619,8 +633,8 @@ class Square(Image):
     def getSelectorName(self):
         return self._selector_name.get()
 
-    def getSelectorLabel(self):
-        return self._selector_label.get()
+    def getSelectorSize(self):
+        return self._selector_size.get()
 
     def getClassifierName(self):
         return self._classifier_name.get()
@@ -958,6 +972,7 @@ class MovieSS(Movie):
         self._ctffit = Float()
         self._completion_time = String()
         self._hole_id = String()
+        self._square_id = String()
         self._grid_id = String()
         self._x = Integer() #in the hole image...
         self._y = Integer()
@@ -1023,6 +1038,9 @@ class MovieSS(Movie):
 
     def setHoleId(self, id):
         self._hole_id.set(id)
+
+    def setSquareId(self, id):
+        self._square_id.set(id)
 
     def setGridId(self, id):
         self._grid_id.set(id)
@@ -1097,6 +1115,9 @@ class MovieSS(Movie):
 
     def getHoleId(self):
         return self._hole_id.get()
+
+    def getSquareId(self):
+        return self._square_id.get()
 
     def getGridId(self):
         return self._grid_id.get()

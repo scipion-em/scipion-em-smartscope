@@ -184,7 +184,7 @@ class dataCollection():
                 at.setFileName(join(pathGrid, 'raw', a['name'] + '.mrc'))
                 setOfAtlas.append(at)
                 startSquares = time.time()
-                squares = self.pyClient.getRouteFromID('squares', 'atlas', at.getAtlasId(), dev=False)
+                squares = self.pyClient.getRouteFromID('squares', 'atlas', at.getAtlasId(), endpoint='scipion_plugin', dev=False)
                 if squares != []:
                     logger.info('\t\tNumber squares in the atlas: {}'.format(len(squares)))
                     logger.info('\t\tRequest Square time: {}s'.format(time.time() - startSquares))
@@ -201,13 +201,34 @@ class dataCollection():
                     sq.setCompletionTime(s['completion_time'])
                     sq.setArea(s['area'])
                     sq.setGridId(s['grid_id'])
-                    sq.setAtlasId(s['atlas_id'])
+                    try:
+                        sq.setAtlasId(s['atlas_id'])
+                    except Exception as e:
+                        pass # atlas_id no reported in new versions
                     pathPNG = os.path.join(pathGrid, 'pngs', s['name'] + '.png')
                     if not isfile(pathPNG):
                         sq.setPngDir(self.squareUnacquired)
                     else:
                         sq.setPngDir(pathPNG)
                     sq.setFileName(os.path.join(pathGrid, 'raw', s['name'] + '.mrc'))
+                    #Details
+                    if s['finders']:
+                        finder = s['finders'][0]
+                        sq.setFinderName(finder['method_name'])
+                        sq.setX(finder['x'])
+                        sq.setY(finder['y'])
+                        sq.setStageX(finder['stage_x'])
+                        sq.setStageY(finder['stage_y'])
+                        sq.setStageZ(finder['stage_z'])
+                    if  s['selectors']:
+                        selectors = s['selectors'][0]
+                        sq.setFinderName(selectors['method_name'])
+                        sq.setSelectorSize(selectors['value'])
+                    if  s['classifiers']:
+                        classifiers = s['classifiers'][0]
+                        sq.setFinderName(classifiers['method_name'])
+                        sq.setClassifierLabel(classifiers['label'])
+
                     setOfSquares.append(sq)
                     startHoles = time.time()
                     holes = self.pyClient.getRouteFromID('holes', 'square', sq.getSquareId(), endpoint='scipion_plugin', dev=False)

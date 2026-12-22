@@ -196,6 +196,8 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
             self.grids = updatedProt.Grids
         if hasattr(updatedProt, 'Holes'):
             self.holes = updatedProt.Holes
+        if hasattr(updatedProt, 'Squares'):
+            self.squares = updatedProt.Squares
         if hasattr(updatedProt, 'MoviesSS'):
             self.movies = updatedProt.MoviesSS
         if hasattr(updatedProt, 'Session'):
@@ -342,7 +344,7 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
                             t01 = time.perf_counter()
                             self.info("[TIME]: collect2DClasses: %.3f s" % (t01 - t0))
                         t1 = time.perf_counter()
-                        self.collectHoles()
+                        self.collectHolesAndSquares()
                         t2 = time.perf_counter()
                         self.info("[TIME]: collectHoles: %.3f s" % (t2 - t1))
 
@@ -382,10 +384,11 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
             self.info('Iterations has no started')
             time.sleep(30)
 
-    def collectHoles(self):
+    def collectHolesAndSquares(self):
         sessionshots = self.collectSessionShots()
         self.holePixelSize = None
         self.dictHoles = {}
+        self.dictSquares = {}
         self.dictMovies = {}
         self.dictPassHoles = {}
         self.dictRejectHoles = {}
@@ -404,10 +407,26 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
             if not self.holePixelSize and hole.getPixelSize():
                 self.holePixelSize = hole.getPixelSize()
 
+        # SQUARE COLLECTION----------
+        for square in self.squares:
+            SQ_ID = square.getSquareId()
+            squareC = square.clone()
+            coordX = square.getX()
+            coordY = square.getY()
+            clasiffy = square.getClassifierLabel()
+            try:
+                if self.movies.getItem("_square_id", SQ_ID):
+                    self.dictSquares[SQ_ID] = {'Square': squareC, 'GridID': square.getGridId(), 'Shots': sessionshots, 'Acquired': 0, 'Pass': 0, 'Rejected': 0, 'particles': 0, 'goodParticles': 0, 'badParticles': 0, 'intensity': None, 'coordX': coordX, 'coordY': coordY, 'clasiffy': clasiffy, 'ClassDistribution': {}}
+            except UnboundLocalError:
+                self.dictSquares[SQ_ID] = {'Square': squareC, 'GridID': square.getGridId(), 'Shots': sessionshots, 'Acquired': 0, 'Pass': 0, 'Rejected': 0, 'particles': 0, 'goodParticles': 0, 'badParticles': 0, 'intensity': None, 'coordX': coordX, 'coordY': coordY, 'clasiffy': clasiffy, 'ClassDistribution': {}}
+
+
         for m in self.movies:
             self.dictMovies[m.getMicName()] = m.clone()
             self.dictHoles[m.getHoleId()]['Acquired'] += 1
             self.dictHoles[m.getHoleId()]['Rejected'] += 1
+            self.dictSquares[m.getSquareID()]['Acquired'] += 1
+            self.dictSquares[m.getSquareID()]['Rejected'] += 1
 
 
         # MICROGRAPHS COLLECTION----------
@@ -416,8 +435,11 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
 
             for mic in self.fMics:
                 H_ID = self.dictMovies[mic.getMicName()].getHoleId()
+                SQ_ID = self.dictMovies[mic.getMicName()].getSquareId()
                 self.dictHoles[H_ID]['Pass'] += 1
                 self.dictHoles[H_ID]['Rejected'] -= 1
+                self.dictSquares[SQ_ID]['Pass'] += 1
+                self.dictSquares[SQ_ID]['Rejected'] -= 1
 
             for key, value in self.dictHoles.items():
                 #self.debug(f'{key} {value}')
