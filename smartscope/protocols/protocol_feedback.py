@@ -48,7 +48,6 @@ from ..constants import *
 from collections import defaultdict
 import numpy as np
 
-NUMBER_HOLES_TO_VIEW = 0 #0 for all items, 100 200...
 
 class smartscopeFeedback(ProtImport, ProtStreamingBase):
     """
@@ -988,6 +987,13 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
 
         if self.dictSquares:
             for s in self.dictSquares.values():
+                good = int(s['goodParticles'])
+                bad = int(s['badParticles'])
+                total = good + bad
+                s['Square'].setGoodParticles(good)
+                s['Square'].setBadParticles(bad)
+                s['Square'].setTotalParticles(total)
+                s['Square'].set2DClassRepresentatives(String(s['ClassDistribution']))
                 self.SetOfSquares.copyInfo(self.squares)
                 square2Add_copy = Square()
                 square2Add_copy.copy(s['Square'], copyId=False)

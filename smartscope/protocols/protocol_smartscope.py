@@ -37,6 +37,8 @@ from scipy.ndimage import gaussian_filter
 from scipy.optimize import minimize
 import numpy as np
 import mrcfile
+import shutil
+
 from pyworkflow.object import Set
 
 from pyworkflow.protocol import params
@@ -159,6 +161,7 @@ class smartscopeConnection(ProtImport, ProtStreamingBase):
     
         metaTime = time.time()
         self.screeningCollection()
+        self.saveAtlasImage()
         screenTime = time.time()
         self.importMoviesSS(inputMovies)
         moviesTime = time.time()
@@ -297,6 +300,7 @@ class smartscopeConnection(ProtImport, ProtStreamingBase):
                                                       self.groupName,
                                                       self.sessionDate,
                                                       self.gridsToCollect)
+
         # STORE SQLITE
         self.SOG.write()
         self.SOA.write()
@@ -628,7 +632,7 @@ class smartscopeConnection(ProtImport, ProtStreamingBase):
         movie2Add.setGridId(movieSS['grid_id'])
         movie2Add.setHoleId(movieSS['hole_id'])
         movie2Add.setPixelSize(movieSS['pixel_size'])
-        hole = self.SOH.getItem("_hole_id", movieSS['hole_id']) #TODO ask A Jhonathan to provide sauqre_id in the highmag data
+        hole = self.SOH.getItem("_hole_id", movieSS['hole_id']) #TODO ask A Jhonathan to provide square_id in the highmag data
         movie2Add.setSquareId(hole.getSquareId())
 
         SOMSS.append(movie2Add)
@@ -638,6 +642,11 @@ class smartscopeConnection(ProtImport, ProtStreamingBase):
         URLSmartscopeGrid = self.pyClient.getURLFromGrid(gridId)
         with open(os.path.join(self._getExtraPath(),SMARTSCOPE_URL_SESION_FILE), 'w') as fi:
             fi.write(URLSmartscopeGrid)
+
+    def saveAtlasImage(self):
+        for a in self.SOA:
+            shutil.copy(a.getPngDir(), os.path.join(self._getExtraPath(), f'atlasPNG_{a.getAtlasId()}.png'))
+
 
     # --------------------------- VALIDATION functions -----------------------------------
     def checkSmartscopeConnection(self):

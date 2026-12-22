@@ -39,6 +39,9 @@ from ..pyclient.basic import *
 from pwem.objects.data import Acquisition
 import time
 import  logging
+import mrcfile
+from PIL import Image as PILImage
+import math
 
 logger = logging.getLogger(__name__)
 HOLE_TYPE = {'R0.6/1': {'hole_diam': 6000, 'hole_separation': 10000},
@@ -180,8 +183,14 @@ class dataCollection():
                 at.setStatus(a['status'])
                 at.setCompletionTime(a['completion_time'])
                 at.setGridId(a['grid_id'])
-                at.setPngDir(join(pathGrid, 'pngs', str(a['name'] + '.png')))
-                at.setFileName(join(pathGrid, 'raw', a['name'] + '.mrc'))
+                pngDir = join(pathGrid, 'pngs', str(a['name'] + '.png'))
+                at.setPngDir(pngDir)
+                rawDir = join(pathGrid, 'raw', a['name'] + '.mrc')
+                at.setFileName(rawDir)
+                scalex_atlas, scaley_atlas = self.getScaleFactor(a['shape_x'], a['shape_y'], pngDir)
+                at.setScaleX(scalex_atlas)
+                at.setScaleY(scaley_atlas)
+
                 setOfAtlas.append(at)
                 startSquares = time.time()
                 squares = self.pyClient.getRouteFromID('squares', 'atlas', at.getAtlasId(), endpoint='scipion_plugin', dev=False)
@@ -217,6 +226,8 @@ class dataCollection():
                         sq.setFinderName(finder['method_name'])
                         sq.setX(finder['x'])
                         sq.setY(finder['y'])
+                        sq.setX_png(finder['x'] * scalex_atlas)
+                        sq.setY_png(finder['y']* scaley_atlas)
                         sq.setStageX(finder['stage_x'])
                         sq.setStageY(finder['stage_y'])
                         sq.setStageZ(finder['stage_z'])
@@ -301,6 +312,19 @@ class dataCollection():
         setOfAtlas.write()
         setOfSquares.write()
         setOfHoles.write()
+
+    def getScaleFactor(self, shape_x, shape_y, png_path):
+        if not shape_x or not shape_y or not png_path:
+            return None
+
+        with PILImage.open(png_path) as img:
+            png_width, png_height = img.size
+
+        scale_x = png_width / shape_x
+        scale_y = png_height / shape_y
+
+        return scale_x, scale_y
+
 
     def windowsPath(self, sessionId):
         session = self.pyClient.getRouteFromID('sessions', 'session', sessionId)

@@ -346,6 +346,9 @@ class Atlas(Image):
         self._status = String()
         self._completion_time = String()
         self._grid_id = String()
+        self._scaleFactorX = Float()
+        self._scaleFactorY = Float()
+
         # MAYBE we need it-------
         # self._mdoc = String()
         # self._magnification = Integer()
@@ -384,6 +387,12 @@ class Atlas(Image):
 
     def setGridId(self, id):
         self._grid_id.set(id)
+
+    def setScaleX(self, id):
+        self._scaleFactorX.set(id)
+
+    def setScaleY(self, id):
+        self._scaleFactorY.set(id)
 
     # def setmDoc(self, filename):
     #     """ Use the _objValue attribute to store filename. """
@@ -428,6 +437,13 @@ class Atlas(Image):
     def getGridId(self):
         return self._grid_id.get()
 
+    def getScaleX(self):
+        return self._scaleFactorX.get()
+
+    def getScaleY(self):
+        return self._scaleFactorY.get()
+
+
     # def getmDoc(self):
     #     return self._mdoc.get()
     #
@@ -463,6 +479,8 @@ class Square(Image):
         self._finder_name = String()
         self._x = Integer()
         self._y = Integer()
+        self._x_png = Integer()
+        self._y_png = Integer()
         self._stage_x = Float()
         self._stage_y = Float()
         self._stage_z = Float()
@@ -471,6 +489,11 @@ class Square(Image):
         self._selector_size = String()
         self._classifier_name = String()
         self._classifier_label = String()
+        #QUALITY
+        self._goodParticles = Integer(0)
+        self._badParticles = Integer(0)
+        self._totalParticles = Integer(0)
+        self._2DClassRepresentatives = String()
 
     # Setters
 
@@ -539,6 +562,13 @@ class Square(Image):
     def setY(self, Y):
         self._y.set(Y)
 
+
+    def setX_png(self, X):
+        self._x_png.set(X)
+
+    def setY_png(self, Y):
+        self._y_png.set(Y)
+
     def setStageZ(self, stageZ):
         self._stage_z.set(stageZ)
 
@@ -556,6 +586,18 @@ class Square(Image):
 
     def setClassifierLabel(self, label):
         self._classifier_label.set(label)
+
+    def setGoodParticles(self, value):
+        self._goodParticles.set(value)
+
+    def setBadParticles(self, value):
+        self._badParticles.set(value)
+
+    def setTotalParticles(self, value):
+        self._totalParticles.set(value)
+
+    def set2DClassRepresentatives(self, value):
+        self._2DClassRepresentatives.set(value)
 
     # Getters
 
@@ -624,6 +666,12 @@ class Square(Image):
     def getY(self):
         return self._y.get()
 
+    def getX_png(self):
+        return self._x_png.get()
+
+    def getY_png(self):
+        return self._y_png.get()
+
     def getStageZ(self):
         return self._stage_z.get()
 
@@ -641,6 +689,19 @@ class Square(Image):
 
     def getClassifierLabel(self):
         return self._classifier_label.get()
+
+    #Internals
+    def getBadParticles(self):
+        return self._badParticles.get()
+
+    def getGoodParticles(self):
+        return self._goodParticles.get()
+
+    def getTotalParticles(self):
+        return self._totalParticles.get()
+
+    def get2DClassRepresentatives(self):
+        return self._2DClassRepresentatives.get()
 
 class Hole(Image):
     """ Represents an EM Hole object """

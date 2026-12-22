@@ -35,4 +35,5 @@ GRID_STATISTIC_FILE = 'grid_statistics_'
 TO_PLOT_JSON = 'to_plot_'
 TUKEY_CRITERIA = 2.5 # For IQR method. 1.5 standar, higher more permisive
 ATTEMPTS_FREE_PORT = 5
+NUMBER_HOLES_TO_VIEW = 0 #0 for all items, 100 200...
 
