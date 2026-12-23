@@ -242,6 +242,13 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
         self.passMicsByGrid = defaultdict(list)
         self.rejectedMicssByGrid = defaultdict(list)
         self.particlesClassIntensityByGrid = {}
+        self.coordsSquares = defaultdict(dict)
+        self.labelSquares = defaultdict(dict)
+        self.meanPartPerHoleSquares = defaultdict(dict)
+        self.micPassPercentSquares = defaultdict(dict)
+        self.goodPartPercentSquares = defaultdict(dict)
+        self.goodPartPercentPerClassSquares = defaultdict(lambda: defaultdict(dict))
+
 
 
         # Load Smartscope outputs and session info
@@ -369,6 +376,10 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
                             self.class2DStatistics()
                             t11 = time.perf_counter()
                             self.info("[TIME]: class2DStatistics: %.3f s" % (t11 - t10))
+                        tsq0 = time.perf_counter()
+                        self.squareStatistics()
+                        tsq1 = time.perf_counter()
+                        self.info("[TIME]: squareStatistics: %.3f s" % (tsq1 - tsq0))
                         t3 = time.perf_counter()
                         self.writeStatistics()
                         t4 = time.perf_counter()
@@ -417,17 +428,18 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
         for square in self.squares:
             SQ_ID = square.getSquareId()
             squareC = square.clone()
-            coordX = square.getX()
-            coordY = square.getY()
+            coordX = square.getX_png()
+            coordY = square.getY_png()
             clasiffy = square.getClassifierLabel()
+            number = square.getNumber()
             try:
                 if self.movies.getItem("_square_id", SQ_ID):
-                    self.dictSquares[SQ_ID] = {'Square': squareC, 'GridID': square.getGridId(), 'Shots': sessionshots,
+                    self.dictSquares[SQ_ID] = {'Square': squareC, 'number': number, 'GridID': square.getGridId(), 'Shots': sessionshots,
                                                'Acquired': 0, 'Pass': 0, 'Rejected': 0, 'particles': 0, 'goodParticles': 0,
                                                'badParticles': 0, 'intensity': None, 'coordX': coordX, 'coordY': coordY,
                                                'clasiffy': clasiffy, 'ClassDistribution': {}, 'holesAcquired': 0}
             except UnboundLocalError:
-                self.dictSquares[SQ_ID] = {'Square': squareC, 'GridID': square.getGridId(), 'Shots': sessionshots,
+                self.dictSquares[SQ_ID] = {'Square': squareC, 'number': number, 'GridID': square.getGridId(), 'Shots': sessionshots,
                                            'Acquired': 0, 'Pass': 0, 'Rejected': 0, 'particles': 0, 'goodParticles': 0,
                                            'badParticles': 0, 'intensity': None, 'coordX': coordX, 'coordY': coordY,
                                            'clasiffy': clasiffy, 'ClassDistribution': {}, 'holesAcquired': 0}
@@ -638,12 +650,29 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
         self.nBins = self.sturgesBinsCalc(len(self.dictHoles))
 
 
+    def squareStatistics(self):
+        for key, value in self.dictSquares.items():
+            grid_id = value['Square'].getGridId()
+            squareNumber = value['number']
+            self.coordsSquares[grid_id][squareNumber] = (value['coordX'], value['coordY'])
+            self.labelSquares[grid_id][squareNumber] = value['clasiffy']
+            if self.MicrographsF:
+                self.micPassPercentSquares[grid_id][squareNumber] = value['Pass'] / value['Acquired']
+            if self.ParticlesFilter or self.Classes2DFilter:
+                self.meanPartPerHoleSquares[grid_id][squareNumber] = int(value['particles'] / value['holesAcquired']) if value['holesAcquired'] else 0
+            if self.Classes2DFilter:
+                self.goodPartPercentSquares[grid_id][squareNumber] = value['goodParticles'] / value['particles'] if value['particles'] else 0
+                for classID, goodParticles in value['ClassDistribution'].items():
+                    self.goodPartPercentPerClassSquares[grid_id][classID][squareNumber] = goodParticles
+
     def writeStatistics(self):
         """Export statistics for the WebBrowser viewer."""
-        import numpy as np
         self.dataStatistics = {}
+        self.dataStatisticSquare = {}
         for grid in self.gridIDList:
             self.dataStatistics[grid] = {}
+            self.dataStatisticSquare[grid] = {}
+
             def toInt(value):
                 try:
                     value = float(value)
@@ -687,13 +716,12 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
                         for gridID, values in dataByGrid.items()
                     }
 
-                if self.micrographsEnabled:
-                    self.dataStatistics[grid]['micrographsByIntensity'] = {
-                        'total': intensitiesByGrid(self.totalMicssByGrid),
-                        'acquired': intensitiesByGrid(self.acquiredMicssByGrid),
-                        'pass': intensitiesByGrid(self.passMicsByGrid),
-                        'rejected': intensitiesByGrid(self.rejectedMicssByGrid)
-                    }
+                self.dataStatistics[grid]['micrographsByIntensity'] = {
+                    'total': intensitiesByGrid(self.totalMicssByGrid),
+                    'acquired': intensitiesByGrid(self.acquiredMicssByGrid),
+                    'pass': intensitiesByGrid(self.passMicsByGrid),
+                    'rejected': intensitiesByGrid(self.rejectedMicssByGrid)
+                }
 
             # Particle statistics
             if self.particlesEnabled or self.classesEnabled:
@@ -963,10 +991,45 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
             with open(output_path, "w", encoding="utf-8") as f:
                 json.dump(self.dictListToPlot, f, indent=4, ensure_ascii=False, default=_json_default)
 
+
             # ---------------------------------------------------
-            # Plot-B: Weight distribution takin into a count all possible data TODO
-            # # Sum plot-A1, A2 and A3 sum the inverse of population of 2DClasses plots
-            # # For the most populated class sum 0, for the less populated 1, based on the inverse of population
+            # Plot-D: Square spatial distribution
+
+            squares_data = {}
+
+            for squareNumber, coords in self.coordsSquares[grid].items():
+
+                square_data = {
+                    'x': coords[0],
+                    'y': coords[1],
+                    'label': self.labelSquares[grid][squareNumber]
+                }
+
+                if self.micrographsEnabled:
+                    square_data['micPassPercent'] = self.micPassPercentSquares[grid][squareNumber]
+
+                if self.particlesEnabled or self.classesEnabled:
+                    square_data['meanPartPerHole'] = self.meanPartPerHoleSquares[grid][squareNumber]
+
+                if self.classesEnabled:
+                    square_data['goodPartPercent'] = self.goodPartPercentSquares[grid][squareNumber]
+
+                    square_data['classDistribution'] = {
+                        classID: classData[squareNumber]
+                        for classID, classData in self.goodPartPercentPerClassSquares[grid].items()
+                        if squareNumber in classData
+                    }
+
+                squares_data[str(squareNumber)] = square_data
+
+            squares_json = {'squares': squares_data}
+
+            output_path = os.path.join(
+                self._getExtraPath(), f'{TO_PLOT_SQUARE_JSON}{grid}.json'
+            )
+
+            with open(output_path, "w", encoding="utf-8") as f:
+                json.dump(squares_json, f, indent=4, ensure_ascii=False)
 
 
     # --------------------------- UTILS ------------------------------------
