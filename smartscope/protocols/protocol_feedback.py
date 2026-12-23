@@ -121,12 +121,13 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
                             " percent of empty bins allowed to feedback Smartscope (20% by default). Higher less restrictive")
 
         # ---------------------------Particles feedback section ---------------------
-        groupPart = form.addGroup('Particles', condition='particles_2DClass==1')
+        groupPart = form.addGroup('Particles', condition='particles_2DClass==1 or particles_2DClass==2')
         groupPart.addParam('inputParticles', params.PointerParam,
-                      condition='particles_2DClass==1',
+                      condition='particles_2DClass==1 or particles_2DClass==2',
                       label="Input particles",
                       important=True, pointerClass='SetOfParticles',
                       help='Select the input particles (images)')
+
         groupPart.addParam('triggerParticles', params.IntParam, default=5000,
                       expertLevel=params.LEVEL_ADVANCED,
                       condition='particles_2DClass==1',
@@ -144,7 +145,7 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
                       help='Set of Classes2D calculated by a classifier')
         groupClass.addParam('goodClassesOrigin', params.EnumParam, default=0,
                       condition='particles_2DClass==2',
-                      choices=['setOfClasses2D (Xmipp, Relion and Cryoasses', 'setOfAverages (Cryoasses)'],
+                      choices=['setOfClasses2D (Xmipp, Relion and Cryoasses)', 'setOfAverages (Cryoasses)'],
                       display=params.EnumParam.DISPLAY_HLIST,
                       label='Select the protocol that generate the good2Dclasses ranked',
                       help='Xmipp and Relion generates setOf2DClasses and Cryoasses SetOfAverages or setOf2DClasses depend on the orign, select the protocol the good classes come from.')
@@ -483,23 +484,29 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
             self.movieShapeX = None
             self.movieShapeY = None
 
-            totalParticlesNum = sum(c.getSize() for c in self.totalC.iterItems())
+            totalClassParticlesNum = sum(c.getSize() for c in self.totalC.iterItems())
+            totalParticlesNum = len(self.inputParticles.get())
             goodParticlesNum = sum(c.getSize() for c in self.goodC.iterItems())
             self.info(f'Total particles: {totalParticlesNum}\n'
-                      f'Good particles: {goodParticlesNum}\n'
+                      f'Total class particles: {totalClassParticlesNum}\n'
+                      f'Good Class particles: {goodParticlesNum}\n'
+                      f'Bad Class particles: {totalClassParticlesNum - goodParticlesNum}'
                       f'Bad particles: {totalParticlesNum - goodParticlesNum}')
 
             movie_cache = {}
-            self.info('\nCollecting particles from good classes...')
-            good_ids = set(p.getObjId() for p in self.goodC.iterClassItems())
+            self.info('\nCollecting particles ...')
             self.goodClasses = set(c.getObjId() for c in self.goodC.iterItems(orderBy='id', direction='ASC'))
             self.particlesCoords = {'Good': {}, 'Bad': {}}
             self.dictClassParticles = {}
 
             for c in self.goodC.iterItems(orderBy='id', direction='ASC'):
                 self.dictClassParticles[c.getObjId()] = c
-            for p in self.totalC.iterClassItems():  # iterRows
-                mic_name = p.getCoordinate().getMicName()
+
+            good_ids = {p.getObjId() for p in self.goodC.iterItems()}
+            next_mark = 25
+            for i, particleTotal in enumerate(self.inputParticles.get(), 1):#TODO recorro todas las particulas!
+                #for p in self.totalC.iterClassItems():  # iterRows
+                mic_name = particleTotal.getCoordinate().getMicName()
                 if mic_name in movie_cache:
                     movie = movie_cache[mic_name]
                 else:
@@ -514,11 +521,9 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
                 H_ID = movie.getHoleId()
                 SQ_ID = movie.getSquareId()
 
-                partClassID = p.getClassId()
-                # self.debug(f"micName: {p.getCoordinate().getMicName()} | H_ID: {H_ID}")
-
-                if p.getObjId() in good_ids:
-                    self.info(f'{SQ_ID} with particle')
+                if particleTotal.getObjId() in good_ids:
+                    partClassID = particleTotal.getClassId()
+                    # self.debug(f"micName: {p.getCoordinate().getMicName()} | H_ID: {H_ID}")
                     self.dictHoles[H_ID]['goodParticles'] += 1
                     self.dictHoles[H_ID]['particles'] += 1
                     self.dictSquares[SQ_ID]['goodParticles'] += 1
@@ -533,13 +538,20 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
                         self.dictSquares[SQ_ID]['ClassDistribution'][partClassID] += 1
                     else:
                         self.dictSquares[SQ_ID]['ClassDistribution'][partClassID] = 1
-                # self.debug('H_ID: {}  resolution: {}'.format(H_ID, p.getCTF().getResolution()))
+                    # self.debug('H_ID: {}  resolution: {}'.format(H_ID, p.getCTF().getResolution()))
                 else:
                     self.dictHoles[H_ID]['badParticles'] += 1
                     self.dictHoles[H_ID]['particles'] += 1
                     self.dictSquares[SQ_ID]['badParticles'] += 1
                     self.dictSquares[SQ_ID]['particles'] += 1
                     # self.debug('hole: {} \t- movie: {}'.format(H_ID, os.path.basename(movie.getMicName())))
+
+                progress = int(i * 100 / totalParticlesNum)
+
+                if progress >= next_mark:
+                    self.info(f'Particles processed: {next_mark}% ({i}/{totalParticlesNum})')
+                    next_mark += 25
+
 
         # PARTICLES COLLECTION----------
         elif self.ParticlesFilter:

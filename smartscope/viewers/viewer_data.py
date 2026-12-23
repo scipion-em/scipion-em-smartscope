@@ -2243,14 +2243,12 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
     def _interactiveGridArea(self, e=None):
         path = os.path.join(self.protocol._getExtraPath(), f"{TO_PLOT_JSON}*")
         files = glob.glob(path)
+        pathPNG = os.path.join(self.protocol._getExtraPath(),  f'atlasPNG_*.png')
         with open(os.path.join(self.protocol._getExtraPath(), 'sessionDetails.txt'), 'r') as fi:
             session_details = fi.read()
         if files:
             with open(files[0], "r") as f:
                 data = json.load(f)
-
-
-
 
 
 
