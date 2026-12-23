@@ -60,10 +60,11 @@ import io
 import mrcfile
 import socket
 import glob
+from scipy.interpolate import griddata
 
 # === Local Application Imports ===
 from smartscope import Plugin
-from ..constants import SMARTSCOPE_TOKEN, SMARTSCOPE_LOCALHOST, SMARTSCOPE_DATA_SESSION_PATH, TO_PLOT_JSON, ATTEMPTS_FREE_PORT, SMARTSCOPE_URL_SESION_FILE
+from ..constants import SMARTSCOPE_TOKEN, SMARTSCOPE_LOCALHOST,TO_PLOT_SQUARE_JSON, SMARTSCOPE_DATA_SESSION_PATH, TO_PLOT_JSON, ATTEMPTS_FREE_PORT, SMARTSCOPE_URL_SESION_FILE
 from ..pyclient.basic import MainPyClient
 
 
@@ -2240,67 +2241,281 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
 
         return class_images
 
+
+
     def _interactiveGridArea(self, e=None):
-        path = os.path.join(self.protocol._getExtraPath(), f"{TO_PLOT_JSON}*")
-        files = glob.glob(path)
-        pathPNG = os.path.join(self.protocol._getExtraPath(),  f'atlasPNG_*.png')
-        with open(os.path.join(self.protocol._getExtraPath(), 'sessionDetails.txt'), 'r') as fi:
-            session_details = fi.read()
-        if files:
-            with open(files[0], "r") as f:
+
+        extraPath = self.protocol._getExtraPath()
+
+        # ---------------------------------------------------------
+        # Locate PNG
+        # ---------------------------------------------------------
+        pathPNG = os.path.join(extraPath, 'atlasPNG_*.png')
+        png_files = glob.glob(pathPNG)
+
+        print("pathPNG:", pathPNG)
+        print("png_files:", png_files)
+
+        if not png_files:
+            print("No atlas PNG found")
+            return []
+
+        png_path = png_files[0]
+
+        # ---------------------------------------------------------
+        # Locate JSON
+        # ---------------------------------------------------------
+        json_files = glob.glob(os.path.join(extraPath, f'{TO_PLOT_SQUARE_JSON}*'))
+
+        if not json_files:
+            print("No TO_PLOT_JSON file found")
+            return []
+
+        json_path = json_files[0]
+
+        # ---------------------------------------------------------
+        # Read JSON
+        # ---------------------------------------------------------
+        try:
+            with open(json_path, 'r') as f:
                 data = json.load(f)
+        except Exception as e:
+            print("Error reading JSON:", e)
+            return []
 
+        squares = data.get("squares", {})
 
+        if not isinstance(squares, dict):
+            print("Invalid squares structure in JSON")
+            return []
 
+        # ---------------------------------------------------------
+        # Read PNG dimensions and encode image
+        # ---------------------------------------------------------
+        try:
+            with PILImage.open(png_path) as img:
+                width, height = img.size
 
+                import io
+                buffer = io.BytesIO()
+                img.save(buffer, format="PNG")
+                encoded_image = base64.b64encode(
+                    buffer.getvalue()
+                ).decode()
+        except Exception as e:
+            print("Error reading PNG:", e)
+            return []
 
-            app = Dash(__name__)
-            app.title = "Scipion - Particle analysis"
+        # ---------------------------------------------------------
+        # Extract square coordinates and values
+        # ---------------------------------------------------------
+        points = []
 
+        for square_id, square in squares.items():
 
+            if not isinstance(square, dict):
+                continue
 
+            x = square.get("x")
+            y = square.get("y")
+            value = square.get("meanPartPerHole")
 
+            if x is None or y is None or value is None:
+                continue
 
+            try:
+                x = float(x)
+                y = float(y)
+                value = float(value)
+            except (TypeError, ValueError):
+                continue
 
+            if not np.isfinite(x) or not np.isfinite(y) or not np.isfinite(value):
+                continue
 
+            points.append((x, y, value))
 
+        if not points:
+            print("No valid meanPartPerHole values found")
+            return []
 
+        points = np.array(points)
 
-        #SERVER behave
-        def find_free_port(start_port=8050, max_attempts=ATTEMPTS_FREE_PORT):
-            for port in range(start_port, start_port + max_attempts):
-                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-                    try:
-                        s.bind(("127.0.0.1", port))
-                        return port
-                    except OSError:
-                        continue
+        x_points = points[:, 0]
+        y_points = points[:, 1]
+        values = points[:, 2]
 
-            raise RuntimeError(
-                f"Cannot start Dash: all {max_attempts} ports "
-                f"({start_port}-{start_port + max_attempts - 1}) are occupied.\n\n"
-                "To identify the processes using these ports, run:\n"
-                f"  lsof -i :{start_port}-{start_port + max_attempts - 1}\n\n"
-                "To stop a specific process, run:\n"
-                "  kill <PID>\n\n"
-                "If the process does not stop, you can force it with:\n"
-                "  kill -9 <PID>"
+        print("Number of squares:", len(points))
+        print("MeanPartPerHole min:", np.min(values))
+        print("MeanPartPerHole max:", np.max(values))
+
+        # ---------------------------------------------------------
+        # Interpolation grid
+        # ---------------------------------------------------------
+        vmin = float(np.min(values))
+        vmax = float(np.max(values))
+
+        if vmin == vmax:
+            vmax = vmin + 1
+
+        grid_x, grid_y = np.meshgrid(
+            np.linspace(0, width - 1, 500),
+            np.linspace(0, height - 1, 500)
+        )
+
+        grid_z = None
+
+        # Linear interpolation requires at least 3 non-collinear points
+        if len(points) >= 3:
+            try:
+                grid_z = griddata(
+                    (x_points, y_points),
+                    values,
+                    (grid_x, grid_y),
+                    method='linear'
+                )
+            except Exception as e:
+                print("Linear interpolation failed:", e)
+
+        # Fallback to nearest interpolation
+        if grid_z is None:
+            try:
+                grid_z = griddata(
+                    (x_points, y_points),
+                    values,
+                    (grid_x, grid_y),
+                    method='nearest'
+                )
+            except Exception as e:
+                print("Nearest interpolation failed:", e)
+                return []
+
+        # ---------------------------------------------------------
+        # Create figure
+        # ---------------------------------------------------------
+        fig = go.Figure()
+
+        # Background atlas
+        fig.add_layout_image(
+            dict(
+                source='data:image/png;base64,{}'.format(encoded_image),
+                x=0,
+                y=0,
+                sizex=width,
+                sizey=height,
+                xanchor="left",
+                yanchor="top",
+                sizing="stretch",
+                layer="below"
             )
+        )
 
-        port = find_free_port(start_port=8055, max_attempts=5)
+        # Heatmap
+        fig.add_trace(
+            go.Heatmap(
+                x=np.linspace(0, width - 1, 500),
+                y=np.linspace(0, height - 1, 500),
+                z=grid_z,
+                colorscale='Viridis',
+                zmin=vmin,
+                zmax=vmax,
+                opacity=0.45,
+                showscale=True,
+                connectgaps=False,
+                colorbar=dict(
+                    title="Mean particles per hole"
+                ),
+                hovertemplate=(
+                    "X: %{x:.0f}<br>"
+                    "Y: %{y:.0f}<br>"
+                    "Mean particles: %{z:.2f}"
+                    "<extra></extra>"
+                )
+            )
+        )
+
+        # Original square positions
+        fig.add_trace(
+            go.Scatter(
+                x=x_points,
+                y=y_points,
+                mode='markers',
+                marker=dict(
+                    size=4,
+                    color=values,
+                    colorscale='Viridis',
+                    cmin=vmin,
+                    cmax=vmax,
+                    showscale=False,
+                    line=dict(width=0)
+                ),
+                text=[
+                    "Square: {}<br>Mean particles: {}".format(
+                        square_id, value
+                    )
+                    for square_id, value in [
+                        (key, square.get("meanPartPerHole"))
+                        for key, square in squares.items()
+                        if isinstance(square, dict)
+                           and square.get("x") is not None
+                           and square.get("y") is not None
+                           and square.get("meanPartPerHole") is not None
+                    ]
+                ],
+                hovertemplate="%{text}<extra></extra>"
+            )
+        )
+
+        fig.update_layout(
+            title="Mean particles per hole",
+            width=1000,
+            height=int(1000 * height / width),
+            margin=dict(l=20, r=20, t=50, b=20),
+            xaxis=dict(
+                range=[0, width],
+                showgrid=False,
+                zeroline=False,
+                constrain="domain"
+            ),
+            yaxis=dict(
+                range=[height, 0],
+                showgrid=False,
+                zeroline=False,
+                scaleanchor="x",
+                scaleratio=1
+            ),
+            plot_bgcolor='rgba(0,0,0,0)',
+            paper_bgcolor='white',
+        )
+
+        # ---------------------------------------------------------
+        # Dash application
+        # ---------------------------------------------------------
+        app = Dash(__name__)
+
+        app.layout = html.Div([
+            dcc.Graph(
+                figure=fig,
+                style={'height': '95vh'}
+            )
+        ])
+
+        # Find available port
+        sock = socket.socket()
+        sock.bind(('', 0))
+        port = sock.getsockname()[1]
+        sock.close()
 
         def open_browser():
-            webbrowser.open(f"http://127.0.0.1:{port}/")
+            webbrowser.open_new("http://127.0.0.1:{}".format(port))
 
-        def run_dash():
-            app.run_server(
-                debug=False,
-                host="127.0.0.1",
-                port=port,
-                use_reloader=False
-            )
+        threading.Timer(1.5, open_browser).start()
 
-        threading.Thread(target=run_dash, daemon=True).start()
-        threading.Timer(1, open_browser).start()
+        app.run_server(
+            host='127.0.0.1',
+            port=port,
+            debug=False,
+            use_reloader=False
+        )
 
-        print(f"Server Dash running: http://127.0.0.1:{port}/")
+        return []
