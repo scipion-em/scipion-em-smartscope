@@ -645,7 +645,7 @@ class smartscopeConnection(ProtImport, ProtStreamingBase):
 
     def saveAtlasImage(self):
         for a in self.SOA:
-            shutil.copy(a.getPngDir(), os.path.join(self._getExtraPath(), f'atlasPNG_{a.getAtlasId()}.png'))
+            shutil.copy(a.getPngDir(), os.path.join(self._getExtraPath(), f'{ATLAS_PNG}{a.getAtlasId()}.png'))
 
 
     # --------------------------- VALIDATION functions -----------------------------------

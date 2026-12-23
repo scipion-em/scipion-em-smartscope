@@ -47,6 +47,8 @@ import time
 from ..constants import *
 from collections import defaultdict
 import numpy as np
+import shutil
+import glob
 
 
 class smartscopeFeedback(ProtImport, ProtStreamingBase):
@@ -86,12 +88,12 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
 
         form.addParam('micrographs', params.PointerParam,
                        pointerClass='SetOfMicrographs',
-                       label="Microgaphs",
+                       label="Micrographs",
                        help='Micrographs')
 
         groupMic = form.addGroup('Micrographs filter')
         groupMic.addParam('MicrographsFilter', params.BooleanParam, default=True,
-                      label="Enable microgrpahs feedback",
+                      label="Enable micrographs feedback",
                       help='Allow to calculate feedback based on a set of micrographs that pass an specific threshold as resolution threshold')
 
         form.addParam('particles_2DClass', params.EnumParam, default=0,
@@ -257,8 +259,16 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
         updatedProt = getUpdatedProtocol(self.getInputProtocol())
         self.saveInExtraFile(SMARTSCOPE_URL_SESION_FILE, open(os.path.join(updatedProt._getExtraPath(), SMARTSCOPE_URL_SESION_FILE)).read())
         self.saveInExtraFile('sessionDetails.txt', open(os.path.join(updatedProt._getExtraPath(), 'summary.txt')).read())
+        src_dir = updatedProt._getExtraPath()
+        dst_dir = self._getExtraPath()
+        pattern = os.path.join(src_dir, f'{ATLAS_PNG}*.png')
+        print(f'Patttttttttttttttttttttttern: {pattern}')
+        copied = []
+        for src_path in glob.glob(pattern):
+            if os.path.isfile(src_path):
+                shutil.copy2(src_path, dst_dir)
+                copied.append(src_path)
 
-        # Output sets
 
 
         if self.MicrographsF and (self.ParticlesFilter or self.Classes2DFilter):
@@ -1066,6 +1076,7 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
 
 
     # --------------------------- OUTPUTS ------------------------------------
+
 
     def createOutputs(self):
         self.info('\nGenerating outputs ...')
