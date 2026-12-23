@@ -2423,6 +2423,7 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
                 z=grid_z,
                 colorscale='Viridis',
                 zmin=vmin,
+                hoverinfo='skip',
                 zmax=vmax,
                 opacity=0.45,
                 showscale=True,
@@ -2430,12 +2431,6 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
                 colorbar=dict(
                     title="Mean particles per hole"
                 ),
-                hovertemplate=(
-                    "X: %{x:.0f}<br>"
-                    "Y: %{y:.0f}<br>"
-                    "Mean particles: %{z:.2f}"
-                    "<extra></extra>"
-                )
             )
         )
 
@@ -2446,7 +2441,7 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
                 y=y_points,
                 mode='markers',
                 marker=dict(
-                    size=4,
+                    size=6,
                     color=values,
                     colorscale='Viridis',
                     cmin=vmin,
