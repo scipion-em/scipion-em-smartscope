@@ -494,6 +494,7 @@ class Square(Image):
         self._badParticles = Integer(0)
         self._totalParticles = Integer(0)
         self._2DClassRepresentatives = String()
+        self._holesAcquired = Integer()
 
     # Setters
 
@@ -599,6 +600,10 @@ class Square(Image):
     def set2DClassRepresentatives(self, value):
         self._2DClassRepresentatives.set(value)
 
+    def setHolesAcquired(self, value):
+        self._holesAcquired.set(value)
+
+
     # Getters
 
     def getSquareId(self):
@@ -702,6 +707,9 @@ class Square(Image):
 
     def get2DClassRepresentatives(self):
         return self._2DClassRepresentatives.get()
+
+    def getHolesAcquired(self):
+        return self._holesAcquired.get()
 
 class Hole(Image):
     """ Represents an EM Hole object """

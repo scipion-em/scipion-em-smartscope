@@ -349,6 +349,7 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
                             t01 = time.perf_counter()
                             self.info("[TIME]: collect2DClasses: %.3f s" % (t01 - t0))
                         t1 = time.perf_counter()
+
                         self.collectHolesAndSquares()
                         t2 = time.perf_counter()
                         self.info("[TIME]: collect Holes and Squares: %.3f s" % (t2 - t1))
@@ -421,20 +422,28 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
             clasiffy = square.getClassifierLabel()
             try:
                 if self.movies.getItem("_square_id", SQ_ID):
-                    self.dictSquares[SQ_ID] = {'Square': squareC, 'GridID': square.getGridId(), 'Shots': sessionshots, 'Acquired': 0, 'Pass': 0, 'Rejected': 0, 'particles': 0, 'goodParticles': 0, 'badParticles': 0, 'intensity': None, 'coordX': coordX, 'coordY': coordY, 'clasiffy': clasiffy, 'ClassDistribution': {}}
+                    self.dictSquares[SQ_ID] = {'Square': squareC, 'GridID': square.getGridId(), 'Shots': sessionshots,
+                                               'Acquired': 0, 'Pass': 0, 'Rejected': 0, 'particles': 0, 'goodParticles': 0,
+                                               'badParticles': 0, 'intensity': None, 'coordX': coordX, 'coordY': coordY,
+                                               'clasiffy': clasiffy, 'ClassDistribution': {}, 'holesAcquired': 0}
             except UnboundLocalError:
-                self.dictSquares[SQ_ID] = {'Square': squareC, 'GridID': square.getGridId(), 'Shots': sessionshots, 'Acquired': 0, 'Pass': 0, 'Rejected': 0, 'particles': 0, 'goodParticles': 0, 'badParticles': 0, 'intensity': None, 'coordX': coordX, 'coordY': coordY, 'clasiffy': clasiffy, 'ClassDistribution': {}}
+                self.dictSquares[SQ_ID] = {'Square': squareC, 'GridID': square.getGridId(), 'Shots': sessionshots,
+                                           'Acquired': 0, 'Pass': 0, 'Rejected': 0, 'particles': 0, 'goodParticles': 0,
+                                           'badParticles': 0, 'intensity': None, 'coordX': coordX, 'coordY': coordY,
+                                           'clasiffy': clasiffy, 'ClassDistribution': {}, 'holesAcquired': 0}
 
-
+        listHolesAcquired = []
         for m in self.movies:
             self.dictMovies[m.getMicName()] = m.clone()
             self.dictHoles[m.getHoleId()]['Acquired'] += 1
             self.dictHoles[m.getHoleId()]['Rejected'] += 1
             self.dictSquares[m.getSquareId()]['Acquired'] += 1
             self.dictSquares[m.getSquareId()]['Rejected'] += 1
+            if m.getHoleId() not in listHolesAcquired:
+                listHolesAcquired.append(m.getHoleId())
+                self.dictSquares[m.getSquareId()]['holesAcquired'] += 1
 
-
-        # MICROGRAPHS COLLECTION----------
+            # MICROGRAPHS COLLECTION----------
         if self.MicrographsF:
             self.info('Micrographs information hole collection')
 
@@ -497,6 +506,7 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
                 # self.debug(f"micName: {p.getCoordinate().getMicName()} | H_ID: {H_ID}")
 
                 if p.getObjId() in good_ids:
+                    self.info(f'{SQ_ID} with particle')
                     self.dictHoles[H_ID]['goodParticles'] += 1
                     self.dictHoles[H_ID]['particles'] += 1
                     self.dictSquares[SQ_ID]['goodParticles'] += 1
@@ -987,13 +997,18 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
 
         if self.dictSquares:
             for s in self.dictSquares.values():
-                good = int(s['goodParticles'])
-                bad = int(s['badParticles'])
-                total = good + bad
-                s['Square'].setGoodParticles(good)
-                s['Square'].setBadParticles(bad)
-                s['Square'].setTotalParticles(total)
-                s['Square'].set2DClassRepresentatives(String(s['ClassDistribution']))
+                if self.Classes2DFilter:
+                    good = int(s['goodParticles'])
+                    bad = int(s['badParticles'])
+                    total = good + bad
+                    s['Square'].setGoodParticles(good)
+                    s['Square'].setBadParticles(bad)
+                    s['Square'].set2DClassRepresentatives(String(s['ClassDistribution']))
+                    s['Square'].setTotalParticles(total)
+                    s['Square'].setHolesAcquired(s['holesAcquired'])
+                elif self.ParticlesFilter:
+                    s['Square'].setTotalParticles(int(s['particles']))
+                    s['Square'].setHolesAcquired(s['holesAcquired'])
                 self.SetOfSquares.copyInfo(self.squares)
                 square2Add_copy = Square()
                 square2Add_copy.copy(s['Square'], copyId=False)
