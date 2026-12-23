@@ -262,14 +262,11 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
         src_dir = updatedProt._getExtraPath()
         dst_dir = self._getExtraPath()
         pattern = os.path.join(src_dir, f'{ATLAS_PNG}*.png')
-        print(f'Patttttttttttttttttttttttern: {pattern}')
         copied = []
         for src_path in glob.glob(pattern):
             if os.path.isfile(src_path):
                 shutil.copy2(src_path, dst_dir)
                 copied.append(src_path)
-
-
 
         if self.MicrographsF and (self.ParticlesFilter or self.Classes2DFilter):
             self.SOH = SetOfHoles.create(outputPath=self._getPath(), suffix='All')
@@ -679,11 +676,11 @@ class smartscopeFeedback(ProtImport, ProtStreamingBase):
             self.coordsSquares[grid_id][squareNumber] = (value['coordX'], value['coordY'])
             self.labelSquares[grid_id][squareNumber] = value['clasiffy']
             if self.MicrographsF:
-                self.micPassPercentSquares[grid_id][squareNumber] = value['Pass'] / value['Acquired']
+                self.micPassPercentSquares[grid_id][squareNumber] = value['Pass'] / value['Acquired']  if value['Acquired'] else None
             if self.ParticlesFilter or self.Classes2DFilter:
-                self.meanPartPerHoleSquares[grid_id][squareNumber] = int(value['particles'] / value['holesAcquired']) if value['holesAcquired'] else 0
+                self.meanPartPerHoleSquares[grid_id][squareNumber] = int(value['particles'] / value['holesAcquired']) if value['holesAcquired'] else None
             if self.Classes2DFilter:
-                self.goodPartPercentSquares[grid_id][squareNumber] = value['goodParticles'] / value['particles'] if value['particles'] else 0
+                self.goodPartPercentSquares[grid_id][squareNumber] = value['goodParticles'] / value['particles'] if value['particles'] else None
                 for classID, goodParticles in value['ClassDistribution'].items():
                     self.goodPartPercentPerClassSquares[grid_id][classID][squareNumber] = goodParticles
 

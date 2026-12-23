@@ -2246,6 +2246,8 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
     def _interactiveGridArea(self, e=None):
 
         extraPath = self.protocol._getExtraPath()
+        with open(os.path.join(self.protocol._getExtraPath(), 'sessionDetails.txt'), 'r') as fi:
+            session_details = fi.read()
 
         # ---------------------------------------------------------
         # Locate PNG
@@ -2390,6 +2392,7 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
                 print("Nearest interpolation failed:", e)
                 return []
 
+
         # ---------------------------------------------------------
         # Create figure
         # ---------------------------------------------------------
@@ -2399,8 +2402,10 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
         fig.add_layout_image(
             dict(
                 source='data:image/png;base64,{}'.format(encoded_image),
+                xref="x",
+                yref="y",
                 x=0,
-                y=0,
+                y=0,  # Antes: height
                 sizex=width,
                 sizey=height,
                 xanchor="left",
@@ -2488,34 +2493,229 @@ class SmartscopeFeedbackInteractive(ProtocolViewer):
             paper_bgcolor='white',
         )
 
+        # ============================================================
+        # Header with logos
+        # ============================================================
+
+        header_children = []
+
+        smartscope_icon = Path(__file__).parent / "../icon.png"
+
+        scipion_icon = (
+                Path(__file__).parent / "../objects/scipion_logo_normal.png"
+        )
+
+        logo_children = []
+
+        if smartscope_icon.exists():
+            logo_children.append(
+                html.Img(
+                    src=(
+                            "data:image/png;base64,"
+                            + base64.b64encode(
+                        smartscope_icon.read_bytes()
+                    ).decode()
+                    ),
+                    style={"height": "50px"}
+                )
+            )
+
+        if scipion_icon.exists():
+            logo_children.append(
+                html.Img(
+                    src=(
+                            "data:image/png;base64,"
+                            + base64.b64encode(
+                        scipion_icon.read_bytes()
+                    ).decode()
+                    ),
+                    style={"height": "50px"}
+                )
+            )
+
+        header_children.append(
+            html.Div(
+                logo_children,
+                style={
+                    "display": "flex",
+                    "alignItems": "center",
+                    "gap": "15px"
+                }
+            )
+        )
+
+        project_info = [
+            html.Div(f"Scipion project:  {self._project.getShortName()}")
+        ]
+
+        if session_details:
+            project_info.extend(
+                html.Div(line)
+                for line in session_details.split("\n")
+            )
+
+        header_children.append(
+            html.Div(
+                project_info,
+                style={"fontSize": "14px"}
+            )
+        )
+
+        header = html.Div(
+            header_children,
+            style={
+                "display": "flex",
+                "flexDirection": "row",
+                "alignItems": "center",
+                "gap": "30px",
+                "padding": "15px",
+                "width": "100%",
+                "boxSizing": "border-box"
+            }
+        )
+
         # ---------------------------------------------------------
         # Dash application
         # ---------------------------------------------------------
         app = Dash(__name__)
 
-        app.layout = html.Div([
-            dcc.Graph(
-                figure=fig,
-                style={'height': '95vh'}
-            )
-        ])
+        app.layout = html.Div(
+            [
+                header,
 
-        # Find available port
-        sock = socket.socket()
-        sock.bind(('', 0))
-        port = sock.getsockname()[1]
-        sock.close()
-
-        def open_browser():
-            webbrowser.open_new("http://127.0.0.1:{}".format(port))
-
-        threading.Timer(1.5, open_browser).start()
-
-        app.run_server(
-            host='127.0.0.1',
-            port=port,
-            debug=False,
-            use_reloader=False
+                dcc.Graph(
+                    figure=fig,
+                    style={
+                        'height': '90vh',
+                        'width': '100%'
+                    },
+                    config={'responsive': True}
+                )
+            ],
+            style={
+                'width': '100%',
+                'margin': '0',
+                'padding': '0',
+                'backgroundColor': 'white'
+            }
         )
 
-        return []
+        # ============================================================
+        # Header with logos
+        # ============================================================
+
+        header_children = []
+
+        smartscope_icon = Path(__file__).parent / "../icon.png"
+
+        scipion_icon = (
+                Path(__file__).parent / "../objects/scipion_logo_normal.png"
+        )
+
+        logo_children = []
+
+        if smartscope_icon.exists():
+            logo_children.append(
+                html.Img(
+                    src=(
+                            "data:image/png;base64,"
+                            + base64.b64encode(
+                        smartscope_icon.read_bytes()
+                    ).decode()
+                    ),
+                    style={"height": "50px"}
+                )
+            )
+
+        if scipion_icon.exists():
+            logo_children.append(
+                html.Img(
+                    src=(
+                            "data:image/png;base64,"
+                            + base64.b64encode(
+                        scipion_icon.read_bytes()
+                    ).decode()
+                    ),
+                    style={"height": "50px"}
+                )
+            )
+
+        header_children.append(
+            html.Div(
+                logo_children,
+                style={
+                    "display": "flex",
+                    "alignItems": "center",
+                    "gap": "15px"
+                }
+            )
+        )
+
+        project_info = [
+            html.Div(f"Scipion project:  {self._project.getShortName()}")
+        ]
+
+        if session_details:
+            project_info.extend(
+                html.Div(line)
+                for line in session_details.split("\n")
+            )
+
+        header_children.append(
+            html.Div(
+                project_info,
+                style={"fontSize": "14px"}
+            )
+        )
+
+        header = html.Div(
+            header_children,
+            style={
+                "display": "flex",
+                "flexDirection": "row",
+                "alignItems": "center",
+                "gap": "30px",
+                "padding": "15px",
+                "width": "100%",
+                "boxSizing": "border-box"
+            }
+        )
+
+        # Find available port
+        def find_free_port(start_port=8055, max_attempts=ATTEMPTS_FREE_PORT):
+            for port in range(start_port, start_port + max_attempts):
+                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                    try:
+                        s.bind(("127.0.0.1", port))
+                        return port
+                    except OSError:
+                        continue
+
+            raise RuntimeError(
+                f"Cannot start Dash: all {max_attempts} ports "
+                f"({start_port}-{start_port + max_attempts - 1}) are occupied.\n\n"
+                "To identify the processes using these ports, run:\n"
+                f"  lsof -i :{start_port}-{start_port + max_attempts - 1}\n\n"
+                "To stop a specific process, run:\n"
+                "  kill <PID>\n\n"
+                "If the process does not stop, you can force it with:\n"
+                "  kill -9 <PID>"
+            )
+
+        port = find_free_port(start_port=8050, max_attempts=5)
+
+        def open_browser():
+            webbrowser.open(f"http://127.0.0.1:{port}/")
+
+        def run_dash():
+            app.run_server(
+                debug=False,
+                host="127.0.0.1",
+                port=port,
+                use_reloader=False
+            )
+
+        threading.Thread(target=run_dash, daemon=True).start()
+        threading.Timer(1, open_browser).start()
+
+        print(f"Server square Area Dash running: http://127.0.0.1:{port}/")
